@@ -123,47 +123,42 @@ public sealed class ConteudoService : IConteudoService
         ExternalUrlValidator.ValidateOptionalThumbnail(request.UrlThumbnail);
         ValidateMateriaisApoio(request.MateriaisApoio);
 
-        var conteudo = await _conteudos.GetByIdAsync(id, true, cancellationToken)
-            ?? throw new AppException("Conteudo nao encontrado.", 404);
         var slug = BuildSlug(request);
+        ConteudoResponse response = null!;
 
-        if (await _conteudos.SlugExistsAsync(slug, id, cancellationToken))
+        await _unitOfWork.ExecuteInTransactionAsync(async () =>
         {
-            throw new AppException("Slug de conteudo ja existe.");
-        }
+            var conteudo = await _conteudos.GetByIdForUpdateAsync(id, cancellationToken)
+                ?? throw new AppException("Conteudo nao encontrado.", 404);
 
-        var categoria = await GetCategoriaAsync(request.CategoriaConteudoId, cancellationToken);
-
-        var now = DateTime.UtcNow;
-        var publicado = request.Publicado ?? conteudo.Publicado;
-        conteudo.Titulo = request.Titulo.Trim();
-        conteudo.Slug = slug;
-        conteudo.Descricao = request.Descricao;
-        conteudo.Resumo = request.Resumo;
-        conteudo.Tipo = request.Tipo;
-        conteudo.Origem = request.Origem;
-        conteudo.Url = request.Url.Trim();
-        conteudo.UrlThumbnail = request.UrlThumbnail;
-        conteudo.DuracaoMinutos = request.DuracaoMinutos;
-        conteudo.CategoriaConteudoId = categoria?.Id;
-        conteudo.CategoriaConteudo = categoria;
-        conteudo.PublicadoEm = !conteudo.Publicado && publicado ? now : conteudo.PublicadoEm;
-        conteudo.Publicado = publicado;
-        conteudo.Destaque = request.Destaque ?? conteudo.Destaque;
-        conteudo.Ordem = request.Ordem;
-        conteudo.AtualizadoEm = now;
-
-        if (request.MateriaisApoio is null)
-        {
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        else
-        {
-            // ExecuteDeleteAsync runs immediately; the deletion and the following
-            // SaveChanges must be in the same transaction to preserve old materials
-            // if an insert or content update fails.
-            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            if (await _conteudos.SlugExistsAsync(slug, id, cancellationToken))
             {
+                throw new AppException("Slug de conteudo ja existe.");
+            }
+
+            var categoria = await GetCategoriaAsync(request.CategoriaConteudoId, cancellationToken);
+            var now = DateTime.UtcNow;
+            var publicado = request.Publicado ?? conteudo.Publicado;
+            conteudo.Titulo = request.Titulo.Trim();
+            conteudo.Slug = slug;
+            conteudo.Descricao = request.Descricao;
+            conteudo.Resumo = request.Resumo;
+            conteudo.Tipo = request.Tipo;
+            conteudo.Origem = request.Origem;
+            conteudo.Url = request.Url.Trim();
+            conteudo.UrlThumbnail = request.UrlThumbnail;
+            conteudo.DuracaoMinutos = request.DuracaoMinutos;
+            conteudo.CategoriaConteudoId = categoria?.Id;
+            conteudo.CategoriaConteudo = categoria;
+            conteudo.PublicadoEm = !conteudo.Publicado && publicado ? now : conteudo.PublicadoEm;
+            conteudo.Publicado = publicado;
+            conteudo.Destaque = request.Destaque ?? conteudo.Destaque;
+            conteudo.Ordem = request.Ordem;
+            conteudo.AtualizadoEm = now;
+
+            if (request.MateriaisApoio is not null)
+            {
+                // The bulk deletion executes immediately and must share the transaction with SaveChanges.
                 await _conteudos.DeleteMateriaisApoioAsync(conteudo.Id, cancellationToken);
 
                 foreach (var material in BuildMateriaisApoio(request.MateriaisApoio, now))
@@ -171,12 +166,15 @@ public sealed class ConteudoService : IConteudoService
                     material.ConteudoId = conteudo.Id;
                     _conteudos.AddMaterialApoio(material);
                 }
+            }
 
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
-            }, cancellationToken);
-        }
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            // Read back database values (including timestamp precision) before releasing the row lock.
+            await _conteudos.ReloadAsync(conteudo, cancellationToken);
+            response = ToResponse(conteudo);
+        }, cancellationToken);
 
-        return ToResponse(conteudo);
+        return response;
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)

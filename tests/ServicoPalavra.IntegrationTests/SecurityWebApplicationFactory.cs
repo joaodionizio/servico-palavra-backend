@@ -11,14 +11,26 @@ namespace ServicoPalavra.IntegrationTests;
 public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Program>
 {
     private readonly string _databasePath = Path.Combine(Path.GetTempPath(), $"servico-palavra-security-{Guid.NewGuid():N}.db");
+    private readonly string _databaseProvider;
+    private readonly string _connectionString;
+    private readonly IInterceptor? _interceptor;
 
     public CapturingPasswordResetEmailSender PasswordResetEmailSender { get; } = new();
     public DashboardCommandCounterInterceptor DashboardCommandCounter { get; } = new();
 
-    public SecurityWebApplicationFactory()
+    public SecurityWebApplicationFactory() : this(null, null)
     {
-        Environment.SetEnvironmentVariable("DATABASE_PROVIDER", "sqlite");
-        Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", $"Data Source={_databasePath}");
+    }
+
+    internal SecurityWebApplicationFactory(int? postgresPort, IInterceptor? interceptor)
+    {
+        _databaseProvider = postgresPort.HasValue ? "postgresql" : "sqlite";
+        _connectionString = postgresPort.HasValue
+            ? $"Host=127.0.0.1;Port={postgresPort.Value};Database=servico_palavra_content_tests;Username=servico_palavra_tests;Password=disposable-content-tests;SSL Mode=Disable"
+            : $"Data Source={_databasePath}";
+        _interceptor = interceptor;
+        Environment.SetEnvironmentVariable("DATABASE_PROVIDER", _databaseProvider);
+        Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", _connectionString);
         Environment.SetEnvironmentVariable("INITIAL_ADMIN_EMAIL", "admin@tests.local");
         Environment.SetEnvironmentVariable("INITIAL_ADMIN_PASSWORD", "Admin12");
         Environment.SetEnvironmentVariable("INITIAL_ADMIN_NAME", "Admin Tests");
@@ -31,8 +43,8 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
         {
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["DATABASE_PROVIDER"] = "sqlite",
-                ["ConnectionStrings:DefaultConnection"] = $"Data Source={_databasePath}",
+                ["DATABASE_PROVIDER"] = _databaseProvider,
+                ["ConnectionStrings:DefaultConnection"] = _connectionString,
                 ["INITIAL_ADMIN_EMAIL"] = "admin@tests.local",
                 ["INITIAL_ADMIN_PASSWORD"] = "Admin12",
                 ["INITIAL_ADMIN_NAME"] = "Admin Tests"
@@ -43,6 +55,10 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
             services.RemoveAll<IPasswordResetEmailSender>();
             services.AddSingleton<IPasswordResetEmailSender>(PasswordResetEmailSender);
             services.AddSingleton<IInterceptor>(DashboardCommandCounter);
+            if (_interceptor is not null)
+            {
+                services.AddSingleton<IInterceptor>(_interceptor);
+            }
         });
     }
 
