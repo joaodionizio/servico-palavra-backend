@@ -177,37 +177,47 @@ public sealed class ConteudoService : IConteudoService
         return response;
     }
 
-    public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
+        _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            var conteudo = await _conteudos.GetByIdForUpdateAsync(id, cancellationToken)
+                ?? throw new AppException("Conteudo nao encontrado.", 404);
+
+            _conteudos.Remove(conteudo);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
+
+    public Task<ConteudoResponse> UpdatePublicacaoAsync(Guid id, ConteudoPublicacaoRequest request, CancellationToken cancellationToken = default) =>
+        ChangePublicationAsync(id, request.Publicado, cancellationToken);
+
+    public Task<ConteudoResponse> PublicarAsync(Guid id, CancellationToken cancellationToken = default) =>
+        ChangePublicationAsync(id, true, cancellationToken);
+
+    public Task<ConteudoResponse> DespublicarAsync(Guid id, CancellationToken cancellationToken = default) =>
+        ChangePublicationAsync(id, false, cancellationToken);
+
+    private async Task<ConteudoResponse> ChangePublicationAsync(Guid id, bool publicado, CancellationToken cancellationToken)
     {
-        var conteudo = await _conteudos.GetByIdAsync(id, true, cancellationToken)
-            ?? throw new AppException("Conteudo nao encontrado.", 404);
+        ConteudoResponse response = null!;
+        await _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            var conteudo = await _conteudos.GetByIdForUpdateAsync(id, cancellationToken)
+                ?? throw new AppException("Conteudo nao encontrado.", 404);
 
-        _conteudos.Remove(conteudo);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-    }
+            var now = DateTime.UtcNow;
+            conteudo.Publicado = publicado;
+            if (publicado)
+            {
+                conteudo.PublicadoEm ??= now;
+            }
+            conteudo.AtualizadoEm = now;
 
-    public async Task<ConteudoResponse> UpdatePublicacaoAsync(Guid id, ConteudoPublicacaoRequest request, CancellationToken cancellationToken = default) =>
-        request.Publicado ? await PublicarAsync(id, cancellationToken) : await DespublicarAsync(id, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _conteudos.ReloadAsync(conteudo, cancellationToken);
+            response = ToResponse(conteudo);
+        }, cancellationToken);
 
-    public async Task<ConteudoResponse> PublicarAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        var conteudo = await _conteudos.GetByIdAsync(id, true, cancellationToken)
-            ?? throw new AppException("Conteudo nao encontrado.", 404);
-        conteudo.Publicado = true;
-        conteudo.PublicadoEm ??= DateTime.UtcNow;
-        conteudo.AtualizadoEm = DateTime.UtcNow;
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return ToResponse(conteudo);
-    }
-
-    public async Task<ConteudoResponse> DespublicarAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        var conteudo = await _conteudos.GetByIdAsync(id, true, cancellationToken)
-            ?? throw new AppException("Conteudo nao encontrado.", 404);
-        conteudo.Publicado = false;
-        conteudo.AtualizadoEm = DateTime.UtcNow;
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return ToResponse(conteudo);
+        return response;
     }
 
     private static string BuildSlug(ConteudoRequest request) => string.IsNullOrWhiteSpace(request.Slug) ? Slug.From(request.Titulo) : Slug.From(request.Slug);

@@ -13,22 +13,22 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
     private readonly string _databasePath = Path.Combine(Path.GetTempPath(), $"servico-palavra-security-{Guid.NewGuid():N}.db");
     private readonly string _databaseProvider;
     private readonly string _connectionString;
-    private readonly IInterceptor? _interceptor;
+    private readonly IInterceptor[] _interceptors;
 
     public CapturingPasswordResetEmailSender PasswordResetEmailSender { get; } = new();
     public DashboardCommandCounterInterceptor DashboardCommandCounter { get; } = new();
 
-    public SecurityWebApplicationFactory() : this(null, null)
+    public SecurityWebApplicationFactory() : this(null)
     {
     }
 
-    internal SecurityWebApplicationFactory(int? postgresPort, IInterceptor? interceptor)
+    internal SecurityWebApplicationFactory(int? postgresPort, params IInterceptor[] interceptors)
     {
         _databaseProvider = postgresPort.HasValue ? "postgresql" : "sqlite";
         _connectionString = postgresPort.HasValue
             ? $"Host=127.0.0.1;Port={postgresPort.Value};Database=servico_palavra_content_tests;Username=servico_palavra_tests;Password=disposable-content-tests;SSL Mode=Disable"
             : $"Data Source={_databasePath}";
-        _interceptor = interceptor;
+        _interceptors = interceptors;
         Environment.SetEnvironmentVariable("DATABASE_PROVIDER", _databaseProvider);
         Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", _connectionString);
         Environment.SetEnvironmentVariable("INITIAL_ADMIN_EMAIL", "admin@tests.local");
@@ -55,9 +55,9 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
             services.RemoveAll<IPasswordResetEmailSender>();
             services.AddSingleton<IPasswordResetEmailSender>(PasswordResetEmailSender);
             services.AddSingleton<IInterceptor>(DashboardCommandCounter);
-            if (_interceptor is not null)
+            foreach (var interceptor in _interceptors)
             {
-                services.AddSingleton<IInterceptor>(_interceptor);
+                services.AddSingleton<IInterceptor>(interceptor);
             }
         });
     }

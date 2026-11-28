@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using ServicoPalavra.Application.Auth;
 using ServicoPalavra.Application.Common;
 using ServicoPalavra.Application.Conteudos;
@@ -181,6 +182,266 @@ public sealed class ContentTransactionTests : IClassFixture<ContentTransactionFi
     public Task Concurrent_replacements_do_not_mix_when_original_list_is_empty() =>
         AssertConcurrentReplacementAsync(createWithMaterials: false);
 
+    [PostgreSqlFact]
+    public Task Publish_waits_for_an_update_that_unpublishes() => AssertPublicationAfterUpdateAsync(publish: true);
+
+    [PostgreSqlFact]
+    public Task Unpublish_waits_for_an_update_that_publishes() => AssertPublicationAfterUpdateAsync(publish: false);
+
+    [PostgreSqlFact]
+    public async Task Opposite_patches_serialize_and_each_returns_its_own_state()
+    {
+        using var firstAdmin = await CreateAdminClientAsync();
+        using var secondAdmin = await CreateAdminClientAsync();
+        var (id, _) = await CreateContentAsync(firstAdmin, published: false);
+        var materials = await ReadMaterialsAsync(id);
+        using var pause = _fixture.PauseNextCommit();
+        var publish = PatchPublicationAsync(firstAdmin, id, publish: true);
+        Task<ConteudoResponse> unpublish;
+        try
+        {
+            var blocker = await pause.Reached.Task.WaitAsync(ContentTransactionFixture.Timeout);
+            unpublish = PatchPublicationAsync(secondAdmin, id, publish: false);
+            await WaitForBlockedOperationAsync(unpublish, Assert.IsType<int>(blocker));
+        }
+        finally
+        {
+            pause.Dispose();
+        }
+
+        var responses = await Task.WhenAll(publish, unpublish).WaitAsync(ContentTransactionFixture.Timeout);
+        Assert.True(responses[0].Publicado);
+        Assert.NotNull(responses[0].PublicadoEm);
+        Assert.False(responses[1].Publicado);
+        Assert.Equal(responses[0].PublicadoEm, responses[1].PublicadoEm);
+        await AssertResponseMatchesDetailAsync(secondAdmin, responses[1]);
+        Assert.Equal(materials, await ReadMaterialsAsync(id));
+    }
+
+    [Fact]
+    public async Task Publication_preserves_timestamp_and_content_across_repeated_patches()
+    {
+        using var admin = await CreateAdminClientAsync();
+        var (id, _) = await CreateContentAsync(admin, published: false);
+        var materials = await ReadMaterialsAsync(id);
+
+        var draft = await PatchPublicationAsync(admin, id, publish: false, dedicatedRoute: true);
+        Assert.False(draft.Publicado);
+        Assert.Null(draft.PublicadoEm);
+        var published = await PatchPublicationAsync(admin, id, publish: true, dedicatedRoute: true);
+        Assert.True(published.Publicado);
+        Assert.NotNull(published.PublicadoEm);
+        await AssertResponseMatchesDetailAsync(admin, published);
+        Assert.Equal(published, await PatchPublicationAsync(admin, id, publish: true));
+        var unpublished = await PatchPublicationAsync(admin, id, publish: false);
+        Assert.Equal(published with { Publicado = false }, unpublished);
+        await AssertResponseMatchesDetailAsync(admin, unpublished);
+        Assert.Equal(published, await PatchPublicationAsync(admin, id, publish: true));
+        await AssertResponseMatchesDetailAsync(admin, published);
+        Assert.Equal(materials, await ReadMaterialsAsync(id));
+    }
+
+    [Fact]
+    public async Task Publication_of_missing_content_returns_not_found()
+    {
+        using var admin = await CreateAdminClientAsync();
+        await EnsureCsrfAsync(admin);
+        var id = Guid.NewGuid();
+        using var publish = await admin.PatchAsync($"{Endpoint}/{id}/publicar", null);
+        using var unpublish = await admin.PatchAsync($"{Endpoint}/{id}/despublicar", null);
+        Assert.Equal(HttpStatusCode.NotFound, publish.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unpublish.StatusCode);
+    }
+
+    [PostgreSqlFact]
+    public Task Patch_returns_not_found_when_concurrent_delete_wins() =>
+        AssertNotFoundAfterConcurrentDeleteAsync((admin, id, _) => admin.PatchAsync($"{Endpoint}/{id}/publicar", null));
+
+    [PostgreSqlFact]
+    public Task Put_returns_not_found_when_concurrent_delete_wins() =>
+        AssertNotFoundAfterConcurrentDeleteAsync((admin, id, original) => admin.PutAsJsonAsync($"{Endpoint}/{id}", original));
+
+    [PostgreSqlFact]
+    public Task Delete_returns_not_found_when_concurrent_delete_wins() =>
+        AssertNotFoundAfterConcurrentDeleteAsync((admin, id, _) => admin.DeleteAsync($"{Endpoint}/{id}"));
+
+    [PostgreSqlFact]
+    public Task Delete_waits_for_patch_to_commit() => AssertDeleteAfterWriteAsync(patch: true);
+
+    [PostgreSqlFact]
+    public Task Delete_waits_for_put_to_commit() => AssertDeleteAfterWriteAsync(patch: false);
+
+    [PostgreSqlFact]
+    public async Task Publication_of_another_content_completes_while_the_first_content_is_locked()
+    {
+        using var firstAdmin = await CreateAdminClientAsync();
+        using var secondAdmin = await CreateAdminClientAsync();
+        var (firstId, _) = await CreateContentAsync(firstAdmin, published: false);
+        var (secondId, _) = await CreateContentAsync(secondAdmin, published: false);
+        var secondMaterials = await ReadMaterialsAsync(secondId);
+        using var pause = _fixture.PauseNextCommit();
+        var first = PatchPublicationAsync(firstAdmin, firstId, publish: true);
+        try
+        {
+            await pause.Reached.Task.WaitAsync(ContentTransactionFixture.Timeout);
+            Assert.False(first.IsCompleted);
+            var second = await PatchPublicationAsync(secondAdmin, secondId, publish: true)
+                .WaitAsync(ContentTransactionFixture.Timeout);
+            Assert.True(second.Publicado);
+            Assert.False(first.IsCompleted);
+            Assert.False((await GetDetailAsync(secondAdmin, firstId)).Publicado);
+            await AssertResponseMatchesDetailAsync(secondAdmin, second);
+            Assert.Equal(secondMaterials, await ReadMaterialsAsync(secondId));
+        }
+        finally
+        {
+            pause.Dispose();
+        }
+
+        Assert.True((await first.WaitAsync(ContentTransactionFixture.Timeout)).Publicado);
+    }
+
+    [PostgreSqlFact]
+    public async Task Cancellation_before_publication_commit_rolls_back_publication()
+    {
+        using var admin = await CreateAdminClientAsync();
+        var (id, _) = await CreateContentAsync(admin, published: false);
+        var before = await GetDetailAsync(admin, id);
+        using var scope = Factory.Services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<IConteudoService>();
+        using var cancellation = new CancellationTokenSource();
+        using var pause = _fixture.PauseNextCommit();
+        var task = service.PublicarAsync(id, cancellation.Token);
+        try
+        {
+            await pause.Reached.Task.WaitAsync(ContentTransactionFixture.Timeout);
+            Assert.False(task.IsCompleted);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => task.WaitAsync(ContentTransactionFixture.Timeout));
+        }
+        finally
+        {
+            cancellation.Cancel();
+            pause.Dispose();
+        }
+
+        var after = await GetDetailAsync(admin, id);
+        Assert.False(after.Publicado);
+        Assert.Null(after.PublicadoEm);
+        Assert.Equal(before.Titulo, after.Titulo);
+        Assert.Equal(before.MateriaisApoio, after.MateriaisApoio);
+    }
+
+    private async Task AssertPublicationAfterUpdateAsync(bool publish)
+    {
+        using var firstAdmin = await CreateAdminClientAsync();
+        using var secondAdmin = await CreateAdminClientAsync();
+        var (id, original) = await CreateContentAsync(firstAdmin, published: publish);
+        var before = await GetDetailAsync(firstAdmin, id);
+        using var pause = _fixture.PauseNextCommit();
+        var update = PutAsync(firstAdmin, id, original with
+        {
+            Titulo = "Titulo novo do PUT",
+            Descricao = "Descricao nova do PUT",
+            Publicado = !publish,
+            MateriaisApoio = [new("Material novo", null, TipoMaterialApoio.PDF, "https://example.com/novo.pdf")]
+        });
+        Task<ConteudoResponse> patch;
+        try
+        {
+            var blocker = await pause.Reached.Task.WaitAsync(ContentTransactionFixture.Timeout);
+            patch = PatchPublicationAsync(secondAdmin, id, publish, dedicatedRoute: true);
+            await WaitForBlockedOperationAsync(patch, Assert.IsType<int>(blocker));
+        }
+        finally
+        {
+            pause.Dispose();
+        }
+
+        var responses = await Task.WhenAll(update, patch).WaitAsync(ContentTransactionFixture.Timeout);
+        Assert.Equal(!publish, responses[0].Publicado);
+        Assert.Equal(publish, responses[1].Publicado);
+        var detail = await AssertResponseMatchesDetailAsync(secondAdmin, responses[1]);
+        Assert.Equal("Titulo novo do PUT", detail.Titulo);
+        Assert.Equal("Descricao nova do PUT", detail.Descricao);
+        Assert.NotNull(detail.PublicadoEm);
+        Assert.Equal(publish ? before.PublicadoEm : responses[0].PublicadoEm, detail.PublicadoEm);
+        Assert.Equal("Material novo", Assert.Single(detail.MateriaisApoio).Titulo);
+        Assert.Equal(await ReadMaterialsAsync(id), detail.MateriaisApoio);
+    }
+
+    private async Task AssertNotFoundAfterConcurrentDeleteAsync(Func<HttpClient, Guid, ConteudoRequest, Task<HttpResponseMessage>> send)
+    {
+        using var admin = await CreateAdminClientAsync();
+        var (id, original) = await CreateContentAsync(admin);
+        await EnsureCsrfAsync(admin);
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        Assert.Equal(1, await db.Conteudos.Where(x => x.Id == id).ExecuteDeleteAsync());
+
+        var request = send(admin, id, original);
+        await WaitForBlockedOperationAsync(request, Assert.IsType<NpgsqlConnection>(db.Database.GetDbConnection()).ProcessID);
+        await transaction.CommitAsync();
+
+        using var response = await request.WaitAsync(ContentTransactionFixture.Timeout);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Empty(await ReadMaterialsAsync(id));
+    }
+
+    private async Task AssertDeleteAfterWriteAsync(bool patch)
+    {
+        using var firstAdmin = await CreateAdminClientAsync();
+        using var secondAdmin = await CreateAdminClientAsync();
+        var (id, original) = await CreateContentAsync(firstAdmin, published: false);
+        await EnsureCsrfAsync(secondAdmin);
+        using var pause = _fixture.PauseNextCommit();
+        var write = patch
+            ? PatchPublicationAsync(firstAdmin, id, publish: true)
+            : PutAsync(firstAdmin, id, original with { Publicado = true });
+        Task<HttpResponseMessage> delete;
+        try
+        {
+            var blocker = await pause.Reached.Task.WaitAsync(ContentTransactionFixture.Timeout);
+            delete = secondAdmin.DeleteAsync($"{Endpoint}/{id}");
+            await WaitForBlockedOperationAsync(delete, Assert.IsType<int>(blocker));
+        }
+        finally
+        {
+            pause.Dispose();
+        }
+
+        Assert.True((await write.WaitAsync(ContentTransactionFixture.Timeout)).Publicado);
+        using var deleted = await delete.WaitAsync(ContentTransactionFixture.Timeout);
+        using var detail = await firstAdmin.GetAsync($"{Endpoint}/{id}");
+        Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, detail.StatusCode);
+        Assert.Empty(await ReadMaterialsAsync(id));
+    }
+
+    private async Task WaitForBlockedOperationAsync(Task operation, int blocker)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.True(db.Database.IsNpgsql());
+        using var timeout = new CancellationTokenSource(ContentTransactionFixture.Timeout);
+        var blocked = db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM pg_stat_activity
+            WHERE datname = current_database() AND {blocker} = ANY(pg_blocking_pids(pid))
+            """);
+        using var poll = new PeriodicTimer(TimeSpan.FromMilliseconds(25));
+        do
+        {
+            Assert.False(operation.IsCompleted, "The operation completed before PostgreSQL reported a lock wait.");
+            if (await blocked.AnyAsync(count => count > 0, timeout.Token))
+            {
+                return;
+            }
+        }
+        while (await poll.WaitForNextTickAsync(timeout.Token));
+    }
+
     private async Task AssertConcurrentReplacementAsync(bool createWithMaterials)
     {
         using var firstAdmin = await CreateAdminClientAsync();
@@ -202,7 +463,7 @@ public sealed class ContentTransactionTests : IClassFixture<ContentTransactionFi
         Task<ConteudoResponse>? second = null;
         try
         {
-            await pause.Reached.Task.WaitAsync(ContentTransactionFixture.Timeout);
+            var blocker = await pause.Reached.Task.WaitAsync(ContentTransactionFixture.Timeout);
             second = PutAsync(secondAdmin, id, original with
             {
                 Titulo = "Segunda atualizacao",
@@ -210,14 +471,7 @@ public sealed class ContentTransactionTests : IClassFixture<ContentTransactionFi
                 Destaque = null,
                 MateriaisApoio = [new("Material B", null, TipoMaterialApoio.PDF, "https://example.com/b.pdf")]
             });
-            using var timeout = new CancellationTokenSource(ContentTransactionFixture.Timeout);
-            while (!second.IsCompleted && !await db.Database.SqlQueryRaw<int>("""
-                SELECT count(*)::int AS "Value" FROM pg_stat_activity
-                WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0
-                """).AnyAsync(count => count > 0, timeout.Token))
-            {
-                await Task.Delay(25, timeout.Token);
-            }
+            await WaitForBlockedOperationAsync(second, Assert.IsType<int>(blocker));
         }
         finally
         {
@@ -318,6 +572,15 @@ public sealed class ContentTransactionTests : IClassFixture<ContentTransactionFi
     {
         await EnsureCsrfAsync(client);
         using var response = await client.PutAsJsonAsync($"{Endpoint}/{id}", update);
+        return await ReadDataAsync<ConteudoResponse>(response);
+    }
+
+    private static async Task<ConteudoResponse> PatchPublicationAsync(HttpClient client, Guid id, bool publish, bool dedicatedRoute = false)
+    {
+        await EnsureCsrfAsync(client);
+        using var response = dedicatedRoute
+            ? await client.PatchAsync($"{Endpoint}/{id}/{(publish ? "publicar" : "despublicar")}", null)
+            : await client.PatchAsJsonAsync($"{Endpoint}/{id}/publicacao", new ConteudoPublicacaoRequest(publish));
         return await ReadDataAsync<ConteudoResponse>(response);
     }
 
