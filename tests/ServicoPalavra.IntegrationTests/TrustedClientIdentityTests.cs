@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -15,6 +16,7 @@ public sealed class TrustedClientIdentityTests : IDisposable
 {
     private const string Header = "X-ServicoPalavra-Client-Identity";
     private const string Login = "/api/auth/login";
+    private const string Csrf = "/api/auth/csrf";
     private const string FirstIp = "192.0.2.10";
     private const string Edge = "198.51.100.10";
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -116,7 +118,48 @@ public sealed class TrustedClientIdentityTests : IDisposable
         Assert.Equal(403, (await SendAsync(host, "POST", Login, "invalid")).Response.StatusCode);
     }
 
-    private WebApplicationFactory<Program> CreateHost(string mode = "required") =>
+    [Theory]
+    [InlineData("optional")]
+    [InlineData("required")]
+    public async Task Unverified_transport_rejects_requests_that_require_secure_antiforgery(string mode)
+    {
+        using var host = CreateHost(mode, requireSecureAntiforgery: true);
+
+        var token = await SendAsync(host, "GET", Csrf);
+        Assert.Equal(403, token.Response.StatusCode);
+        Assert.False(token.Response.Headers.ContainsKey("Set-Cookie"));
+
+        var unverifiedForwarding = await SendAsync(host, "GET", Csrf,
+            forwardedFor: FirstIp, forwardedProto: "https", remoteIp: FirstIp);
+        Assert.Equal(403, unverifiedForwarding.Response.StatusCode);
+        Assert.False(unverifiedForwarding.Response.Headers.ContainsKey("Set-Cookie"));
+
+        Assert.Equal(403, (await SendAsync(host, "POST", Login)).Response.StatusCode);
+        Assert.Equal(200, (await SendAsync(host, "GET", "/health")).Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Verified_forwarding_or_signature_preserves_secure_antiforgery()
+    {
+        using var host = CreateHost(requireSecureAntiforgery: true);
+
+        var forwarded = await SendAsync(host, "GET", Csrf, forwardedFor: FirstIp, forwardedProto: "https");
+        var signed = await SendAsync(host, "GET", Csrf, Sign("GET", Csrf, FirstIp));
+
+        foreach (var response in new[] { forwarded, signed })
+        {
+            Assert.Equal(200, response.Response.StatusCode);
+            var cookie = response.Response.Headers["Set-Cookie"].ToString();
+            Assert.Contains("__Host-ServicoPalavra-Csrf=", cookie);
+            Assert.Contains("secure", cookie, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var missingToken = await SendAsync(host, "POST", Login, Sign("POST", Login, FirstIp));
+        Assert.Equal(400, missingToken.Response.StatusCode);
+    }
+
+    private WebApplicationFactory<Program> CreateHost(string mode = "required", bool requireSecureAntiforgery = false) =>
         _factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -127,7 +170,14 @@ public sealed class TrustedClientIdentityTests : IDisposable
                 ["RateLimiting:Testing:auth"] = "2",
                 ["RateLimiting:Testing:general"] = "3"
             }));
-            builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(new FixedClock()));
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton<TimeProvider>(new FixedClock());
+                if (requireSecureAntiforgery)
+                {
+                    services.PostConfigure<AntiforgeryOptions>(options => options.Cookie.SecurePolicy = CookieSecurePolicy.Always);
+                }
+            });
         });
 
     private string Sign(string method, string target, string ip, int secondsFromNow = 0)
@@ -138,11 +188,12 @@ public sealed class TrustedClientIdentityTests : IDisposable
         return $"v1|{issued}|{nonce}|{ip}|{Convert.ToHexString(signature)}";
     }
 
-    private static Task<HttpContext> SendAsync(WebApplicationFactory<Program> host, string method, string target, string? proof = null, string? forwardedFor = null) =>
+    private static Task<HttpContext> SendAsync(WebApplicationFactory<Program> host, string method, string target,
+        string? proof = null, string? forwardedFor = null, string? forwardedProto = null, string remoteIp = Edge) =>
         host.Server.SendAsync(context =>
         {
             var query = target.IndexOf('?');
-            context.Connection.RemoteIpAddress = IPAddress.Parse(Edge);
+            context.Connection.RemoteIpAddress = IPAddress.Parse(remoteIp);
             context.Request.Method = method;
             context.Request.Scheme = "http";
             context.Request.Path = query < 0 ? target : target[..query];
@@ -155,6 +206,10 @@ public sealed class TrustedClientIdentityTests : IDisposable
             if (forwardedFor is not null)
             {
                 context.Request.Headers["X-Forwarded-For"] = forwardedFor;
+            }
+            if (forwardedProto is not null)
+            {
+                context.Request.Headers["X-Forwarded-Proto"] = forwardedProto;
             }
         });
 

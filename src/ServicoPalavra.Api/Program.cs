@@ -356,6 +356,7 @@ app.Use(async (context, next) =>
         || HttpMethods.IsPatch(context.Request.Method)
         || HttpMethods.IsDelete(context.Request.Method))
     {
+        AntiforgeryTransport.RequireVerifiedHttps(context);
         var antiforgery = context.RequestServices.GetRequiredService<IAntiforgery>();
         await antiforgery.ValidateRequestAsync(context);
     }

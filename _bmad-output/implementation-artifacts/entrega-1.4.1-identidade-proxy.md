@@ -14,6 +14,8 @@ O nonce é reservado atomicamente por processo e fica na memória até expirar. 
 
 Em `required`, login, cadastro, pedido de recuperação e redefinição de senha exigem declaração válida. Ausência ou erro retorna `403` antes de autenticação, CSRF e execução da ação. Health check, leituras públicas e outras rotas continuam com os controles existentes. A ausência de declaração nas rotas permitidas usa o IP de transporte anterior a qualquer encaminhamento, ou a partição compartilhada `ip:unknown` se ele faltar. Um cabeçalho de IP não seleciona a partição direta. A declaração válida também restaura o esquema HTTPS para o ASP.NET Core. Quando a verificação está ativa no Render, o redirecionamento público de HTTP é feito pela borda do provedor. A documentação do projeto menciona Swagger e consumidores diretos de desenvolvimento, cobertos pelo modo padrão. Nenhum outro consumidor necessário das quatro escritas foi identificado nos arquivos consultados. Confirme o inventário antes do aceite operacional. [Render — Health checks](https://render.com/docs/health-checks)
 
+Na Entrega 1.4.2, uma chamada direta ao Render sem declaração recebeu `500` ao emitir ou exigir CSRF. O Render termina TLS na borda e a aplicação recebe HTTP quando não dispõe de um encaminhamento confiável. Se a política do cookie exige `Secure`, a emissão e a validação de antiforgery agora respondem `403` quando o HTTPS não pôde ser verificado. HTTPS local, encaminhamento de proxies explicitamente confiáveis e declarações válidas continuam aptos a emitir e validar tokens. [Render — Conexões públicas](https://render.com/docs/web-services#connecting-from-the-public-internet)
+
 ## Configuração
 
 | Local | Configuração |

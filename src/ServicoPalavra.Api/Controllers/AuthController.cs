@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using ServicoPalavra.Api.Middleware;
 using ServicoPalavra.Application.Abstractions;
 using ServicoPalavra.Application.Auth;
 
@@ -26,6 +27,7 @@ public sealed class AuthController : ApiControllerBase
     [HttpGet("csrf")]
     public IActionResult Csrf()
     {
+        AntiforgeryTransport.RequireVerifiedHttps(HttpContext);
         var tokens = _antiforgery.GetAndStoreTokens(HttpContext);
         return OkResponse(new { token = tokens.RequestToken });
     }
