@@ -1,10 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Reflection;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
@@ -140,50 +140,45 @@ builder.Services.AddCors(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    var isTesting = builder.Environment.IsEnvironment("Testing");
+    options.OnRejected = (context, _) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            var seconds = Math.Max(1, (long)Math.Ceiling(retryAfter.TotalSeconds));
+            context.HttpContext.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+        }
 
-    // Login, registration and password recovery are unauthenticated flows:
-    // isolate their fixed-window budgets by the trusted remote IP.
+        return ValueTask.CompletedTask;
+    };
+
+    FixedWindowRateLimiterOptions FixedWindow(string policy, int permitLimit)
+    {
+        if (builder.Environment.IsEnvironment("Testing"))
+        {
+            permitLimit = builder.Configuration.GetValue($"RateLimiting:Testing:{policy}", 1000);
+        }
+
+        return new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        };
+    }
+
+    var auth = FixedWindow("auth", 5);
+    var sensitive = FixedWindow("sensitive", 20);
+    var general = FixedWindow("general", 120);
+    var global = FixedWindow("global", 180);
+
     options.AddPolicy("auth", context =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            RateLimitPartitionKey.ForIp(context),
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = isTesting ? 1000 : 5,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0
-            }));
-
-    // Authenticated users must not share one process-wide counter.
+        RateLimitPartition.GetFixedWindowLimiter(RateLimitPartitionKey.ForIp(context), _ => auth));
     options.AddPolicy("sensitive", context =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            RateLimitPartitionKey.ForUserOrIp(context),
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = isTesting ? 1000 : 20,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0
-            }));
-
+        RateLimitPartition.GetFixedWindowLimiter(RateLimitPartitionKey.ForUserOrIp(context), _ => sensitive));
     options.AddPolicy("general", context =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            RateLimitPartitionKey.ForUserOrIp(context),
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = isTesting ? 1000 : 120,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0
-            }));
-
+        RateLimitPartition.GetFixedWindowLimiter(RateLimitPartitionKey.ForUserOrIp(context), _ => general));
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            RateLimitPartitionKey.ForUserOrIp(context),
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = isTesting ? 1000 : 180,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0
-            }));
+        RateLimitPartition.GetFixedWindowLimiter(RateLimitPartitionKey.ForUserOrIp(context), _ => global));
 });
 
 builder.Services.AddHttpContextAccessor();
@@ -251,23 +246,26 @@ StartupTrace("Aplicacao construida.");
 app.UseMiddleware<RequestTimingMiddleware>();
 app.UseMiddleware<GlobalExceptionMiddleware>();
 
-var forwardedHeadersOptions = new ForwardedHeadersOptions
+var isRender = string.Equals(app.Configuration["RENDER"], "true", StringComparison.OrdinalIgnoreCase);
+var trustedClientIdentity = TrustedClientIdentity.FromConfiguration(app.Configuration, app.Services.GetRequiredService<TimeProvider>());
+if (trustedClientIdentity is not null)
 {
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
-    ForwardLimit = 1
-};
-if (string.Equals(app.Configuration["RENDER"], "true", StringComparison.OrdinalIgnoreCase))
-{
-    // Render's public web-service port is only reachable through its managed edge.
-    // Trust one forwarded hop there so HTTPS scheme and client IP are restored.
-    forwardedHeadersOptions.KnownNetworks.Clear();
-    forwardedHeadersOptions.KnownProxies.Clear();
+    app.Use((context, next) =>
+    {
+        context.Features.Set(new RateLimitClientAddress(context.Connection.RemoteIpAddress));
+        return next(context);
+    });
 }
-app.UseForwardedHeaders(forwardedHeadersOptions);
 
-if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
+if (TrustedForwardedHeaders.FromConfiguration(app.Configuration) is { } forwardedHeadersOptions)
 {
-    app.UseHsts();
+    // Without a transport peer the framework cannot check its allowlist.
+    app.UseWhen(context => context.Connection.RemoteIpAddress is not null,
+        branch => branch.UseForwardedHeaders(forwardedHeadersOptions));
+}
+else if (isRender && trustedClientIdentity is null)
+{
+    app.Logger.LogWarning("Forwarded headers are disabled because no trusted proxies or networks are configured.");
 }
 
 app.Use(async (context, next) =>
@@ -330,11 +328,22 @@ if (importBaseBiblicaV2)
     return;
 }
 
-if (!app.Environment.IsEnvironment("Testing"))
+app.UseRouting();
+if (trustedClientIdentity is not null)
+{
+    app.Use(trustedClientIdentity.InvokeAsync);
+}
+
+if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
+{
+    app.UseHsts();
+}
+
+// Render redirects public HTTP before terminating TLS and forwarding to Kestrel.
+if (!app.Environment.IsEnvironment("Testing") && !(isRender && trustedClientIdentity is not null))
 {
     app.UseHttpsRedirection();
 }
-app.UseRouting();
 app.UseCors("DefaultCors");
 app.UseAuthentication();
 app.UseRateLimiter();
@@ -362,7 +371,13 @@ app.MapGet("/", () => Results.Ok(new
     health = "/health"
 })).RequireRateLimiting("general");
 app.MapHealthChecks("/health").RequireRateLimiting("general");
-app.MapControllers().RequireRateLimiting("general");
+app.MapControllers().Finally(endpoint =>
+{
+    if (!endpoint.Metadata.Any(metadata => metadata is EnableRateLimitingAttribute or DisableRateLimitingAttribute))
+    {
+        endpoint.Metadata.Add(new EnableRateLimitingAttribute("general"));
+    }
+});
 
 appStartupTimer.Stop();
 app.Logger.LogInformation(

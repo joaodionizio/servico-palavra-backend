@@ -4,14 +4,16 @@ using Microsoft.AspNetCore.Http;
 namespace ServicoPalavra.Api.RateLimiting;
 
 /// <summary>
-/// Stable keys for per-client rate-limit partitions. Forwarded headers must be
-/// processed before these helpers run, so RemoteIpAddress is trustworthy.
+/// Stable keys based on the authenticated user or the transport address after
+/// trusted forwarding. The effective address can still belong to a proxy or NAT.
 /// </summary>
 public static class RateLimitPartitionKey
 {
     public static string ForIp(HttpContext context)
     {
-        var address = context.Connection.RemoteIpAddress;
+        var address = context.Features.Get<RateLimitClientAddress>() is { } client
+            ? client.Address
+            : context.Connection.RemoteIpAddress;
         if (address is null)
         {
             return "ip:unknown";

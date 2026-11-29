@@ -47,6 +47,15 @@ public sealed class RateLimitPartitionKeyTests
     }
 
     [Fact]
+    public void Missing_authenticated_identifier_uses_ip_and_missing_ip_uses_shared_fallback()
+    {
+        var authenticated = ContextWithAddress("2001:db8::15", " ");
+
+        Assert.Equal("ip:2001:db8::15", RateLimitPartitionKey.ForUserOrIp(authenticated));
+        Assert.Equal("ip:unknown", RateLimitPartitionKey.ForUserOrIp(new DefaultHttpContext()));
+    }
+
+    [Fact]
     public void Unauthenticated_principal_does_not_use_claimed_user_id()
     {
         var context = ContextWithAddress("192.0.2.15");
