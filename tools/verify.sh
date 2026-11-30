@@ -4,8 +4,11 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "[verify] restoring solution"
-dotnet restore ServicoPalavra.sln -p:NuGetAuditMode=all -warnaserror:NU1901,NU1902,NU1903,NU1904,NU1905
+echo "[verify] restoring solution and auditing direct and transitive NuGet dependencies"
+echo "[verify] scope: application and build tooling under src/, test dependencies under tests/"
+dotnet restore ServicoPalavra.sln --force --no-http-cache \
+  -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low \
+  -warnaserror:NU1900,NU1901,NU1902,NU1903,NU1904,NU1905
 
 echo "[verify] building solution"
 dotnet build ServicoPalavra.sln --no-restore --configuration Release
