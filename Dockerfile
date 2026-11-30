@@ -1,7 +1,7 @@
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.404 AS build
 WORKDIR /src
 
-COPY ServicoPalavra.sln ./
+COPY global.json ServicoPalavra.sln ./
 COPY src/ServicoPalavra.Api/ServicoPalavra.Api.csproj src/ServicoPalavra.Api/
 COPY src/ServicoPalavra.Application/ServicoPalavra.Application.csproj src/ServicoPalavra.Application/
 COPY src/ServicoPalavra.Domain/ServicoPalavra.Domain.csproj src/ServicoPalavra.Domain/
@@ -13,7 +13,7 @@ RUN dotnet restore ServicoPalavra.sln
 COPY . .
 RUN dotnet publish src/ServicoPalavra.Api/ServicoPalavra.Api.csproj -c Release -o /app/publish --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15 AS runtime
 WORKDIR /app
 
 ENV ASPNETCORE_ENVIRONMENT=Production

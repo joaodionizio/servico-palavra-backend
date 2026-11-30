@@ -16,7 +16,7 @@ internal static class TrustedForwardedHeaders
             ForwardLimit = 1
         };
         options.KnownProxies.Clear();
-        options.KnownNetworks.Clear();
+        options.KnownIPNetworks.Clear();
 
         foreach (var proxy in proxies)
         {
@@ -43,9 +43,9 @@ internal static class TrustedForwardedHeaders
                 throw new InvalidOperationException($"{entry.Path} must contain a specific IPv4 or IPv6 CIDR range.");
             }
 
-            options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(network.BaseAddress, network.PrefixLength));
+            options.KnownIPNetworks.Add(network);
         }
 
-        return options.KnownProxies.Count + options.KnownNetworks.Count > 0 ? options : null;
+        return options.KnownProxies.Count + options.KnownIPNetworks.Count > 0 ? options : null;
     }
 }

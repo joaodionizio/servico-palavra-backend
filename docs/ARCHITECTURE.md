@@ -22,8 +22,8 @@ As regras de fluxo ficam em services da Application, evitando concentrar comport
 
 ## Stack
 
-- ASP.NET Core / .NET 8 LTS.
-- Entity Framework Core 8.
+- ASP.NET Core / .NET 10 LTS.
+- Entity Framework Core 10.
 - PostgreSQL/Neon em producao.
 - SQLite local para desenvolvimento/testes, quando configurado.
 - ASP.NET Core Identity.

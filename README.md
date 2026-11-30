@@ -1,6 +1,6 @@
 # Serviço da Palavra — Backend
 
-**API REST em C# / ASP.NET Core (.NET 8) para uma plataforma de formação bíblica e espiritual.**
+**API REST em C# / ASP.NET Core (.NET 10 LTS) para uma plataforma de formação bíblica e espiritual.**
 
 O Serviço da Palavra reúne conteúdos formativos, categorias, favoritos, acompanhamento de progresso e planos de leitura bíblica. Este repositório contém o backend V2, responsável pelas regras de negócio, autenticação, autorização e persistência.
 
@@ -30,8 +30,8 @@ Consulte os detalhes e limites em [Arquitetura](docs/ARCHITECTURE.md), [Plano b�
 
 ## Stack
 
-- **Backend:** C#, .NET 8, ASP.NET Core.
-- **Persistência:** Entity Framework Core 8, PostgreSQL e SQLite.
+- **Backend:** C#, .NET 10 LTS, ASP.NET Core.
+- **Persistência:** Entity Framework Core 10, PostgreSQL e SQLite.
 - **Autenticação:** ASP.NET Core Identity, cookies HttpOnly e antiforgery.
 - **API e operação:** Swagger/OpenAPI em desenvolvimento, middleware global de exceções, CORS, rate limiting e endpoint de health check.
 - **Empacotamento:** Dockerfile.
@@ -49,7 +49,7 @@ Consulte os detalhes e limites em [Arquitetura](docs/ARCHITECTURE.md), [Plano b�
 
 ## Executar localmente
 
-Pré-requisitos: **SDK .NET 8** e Git. Execute os comandos a partir da raiz do repositório.
+Pré-requisitos: **SDK .NET 10.0.404** (veja `global.json`) e Git. Execute os comandos a partir da raiz do repositório.
 
 ```bash
 git clone https://github.com/joaodionizio/servico-palavra-backend.git
@@ -100,8 +100,10 @@ Consulte [API](docs/API.md) e [Segurança](docs/SECURITY.md) para os contratos e
 ## Testes automatizados
 
 ```bash
-dotnet test ServicoPalavra.sln
+bash tools/verify.sh
 ```
+
+O script restaura a solução com auditoria NuGet direta e transitiva, compila em Release e executa os testes. Os testes do modelo EF Core comparam os dois snapshots PostgreSQL sem abrir uma conexão.
 
 Exemplos de comportamentos verificados na suíte:
 
@@ -118,7 +120,7 @@ export DATABASE_PROVIDER=postgresql
 export ConnectionStrings__DefaultConnection="<connection string do seu ambiente>"
 ```
 
-Para criar uma migration, com a ferramenta `dotnet-ef` da linha 8.x instalada:
+Para criar uma migration, com a ferramenta `dotnet-ef` da linha 10.0.x instalada:
 
 ```bash
 dotnet ef migrations add NomeDaMigration \
