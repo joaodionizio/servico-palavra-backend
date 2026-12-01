@@ -80,6 +80,23 @@ public sealed class ConteudoRepository : IConteudoRepository
         return (items, total);
     }
     public Task<Conteudo?> GetByIdAsync(Guid id, bool includePrivate = false, CancellationToken cancellationToken = default) => Query().FirstOrDefaultAsync(x => x.Id == id && (includePrivate || x.Publicado), cancellationToken);
+    public Task<Conteudo?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        // SQLite already serializes writers when the transaction begins.
+        if (!_db.Database.IsNpgsql())
+        {
+            return GetByIdAsync(id, includePrivate: true, cancellationToken);
+        }
+
+        // Lock the parent before replacing children, even when it has no materials.
+        var lockedContent = _db.Conteudos.FromSql(
+            $"""SELECT * FROM "Conteudos" WHERE "Id" = {id} FOR NO KEY UPDATE""");
+        return Query(lockedContent).FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public Task ReloadAsync(Conteudo conteudo, CancellationToken cancellationToken = default) =>
+        _db.Entry(conteudo).ReloadAsync(cancellationToken);
+
     public Task<Conteudo?> GetByIdWithMaterialsAsync(Guid id, bool includePrivate = false, bool tracking = false, CancellationToken cancellationToken = default)
     {
         var query = tracking ? Query() : ReadQuery();
@@ -91,7 +108,8 @@ public sealed class ConteudoRepository : IConteudoRepository
     public void Add(Conteudo conteudo) => _db.Conteudos.Add(conteudo);
     public void AddMaterialApoio(MaterialApoio material) => _db.MateriaisApoio.Add(material);
     public void Remove(Conteudo conteudo) => _db.Conteudos.Remove(conteudo);
-    private IQueryable<Conteudo> Query() => _db.Conteudos.Include(x => x.CategoriaConteudo).Include(x => x.CriadoPorUsuario);
+    private IQueryable<Conteudo> Query(IQueryable<Conteudo>? source = null) =>
+        (source ?? _db.Conteudos).Include(x => x.CategoriaConteudo).Include(x => x.CriadoPorUsuario);
     private IQueryable<Conteudo> ReadQuery(bool includeMaterials = false)
     {
         var query = _db.Conteudos.AsNoTracking().Include(x => x.CategoriaConteudo).Include(x => x.CriadoPorUsuario);

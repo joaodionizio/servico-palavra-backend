@@ -45,7 +45,9 @@ A recuperacao de senha usa os token providers do ASP.NET Core Identity e nao exi
 
 ## Render
 
-Para Docker Web Service, use o `Dockerfile` do repositorio.
+Para Docker Web Service, use o `Dockerfile` do repositorio. Ele fixa o SDK 10.0.404 e o runtime ASP.NET Core 10.0.15 em imagens Ubuntu 24.04.
+
+A Entrega 1.5.2.1 mantém o schema e as migrations existentes. Preserve o banco, o certificado e as configurações de Data Protection ao alternar imagens. O suporte ao .NET 8 terminou em 10/11/2026. O retorno a esse runtime foi avaliado apenas como teste de compatibilidade em ambiente descartável.
 
 Variaveis esperadas:
 

@@ -123,82 +123,101 @@ public sealed class ConteudoService : IConteudoService
         ExternalUrlValidator.ValidateOptionalThumbnail(request.UrlThumbnail);
         ValidateMateriaisApoio(request.MateriaisApoio);
 
-        var conteudo = await _conteudos.GetByIdAsync(id, true, cancellationToken)
-            ?? throw new AppException("Conteudo nao encontrado.", 404);
         var slug = BuildSlug(request);
+        ConteudoResponse response = null!;
 
-        if (await _conteudos.SlugExistsAsync(slug, id, cancellationToken))
+        await _unitOfWork.ExecuteInTransactionAsync(async () =>
         {
-            throw new AppException("Slug de conteudo ja existe.");
-        }
+            var conteudo = await _conteudos.GetByIdForUpdateAsync(id, cancellationToken)
+                ?? throw new AppException("Conteudo nao encontrado.", 404);
 
-        var categoria = await GetCategoriaAsync(request.CategoriaConteudoId, cancellationToken);
-
-        var now = DateTime.UtcNow;
-        var publicado = request.Publicado ?? conteudo.Publicado;
-        conteudo.Titulo = request.Titulo.Trim();
-        conteudo.Slug = slug;
-        conteudo.Descricao = request.Descricao;
-        conteudo.Resumo = request.Resumo;
-        conteudo.Tipo = request.Tipo;
-        conteudo.Origem = request.Origem;
-        conteudo.Url = request.Url.Trim();
-        conteudo.UrlThumbnail = request.UrlThumbnail;
-        conteudo.DuracaoMinutos = request.DuracaoMinutos;
-        conteudo.CategoriaConteudoId = categoria?.Id;
-        conteudo.CategoriaConteudo = categoria;
-        conteudo.PublicadoEm = !conteudo.Publicado && publicado ? now : conteudo.PublicadoEm;
-        conteudo.Publicado = publicado;
-        conteudo.Destaque = request.Destaque ?? conteudo.Destaque;
-        conteudo.Ordem = request.Ordem;
-        conteudo.AtualizadoEm = now;
-
-        if (request.MateriaisApoio is not null)
-        {
-            await _conteudos.DeleteMateriaisApoioAsync(conteudo.Id, cancellationToken);
-
-            foreach (var material in BuildMateriaisApoio(request.MateriaisApoio, now))
+            if (await _conteudos.SlugExistsAsync(slug, id, cancellationToken))
             {
-                material.ConteudoId = conteudo.Id;
-                _conteudos.AddMaterialApoio(material);
+                throw new AppException("Slug de conteudo ja existe.");
             }
-        }
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return ToResponse(conteudo);
+            var categoria = await GetCategoriaAsync(request.CategoriaConteudoId, cancellationToken);
+            var now = DateTime.UtcNow;
+            var publicado = request.Publicado ?? conteudo.Publicado;
+            conteudo.Titulo = request.Titulo.Trim();
+            conteudo.Slug = slug;
+            conteudo.Descricao = request.Descricao;
+            conteudo.Resumo = request.Resumo;
+            conteudo.Tipo = request.Tipo;
+            conteudo.Origem = request.Origem;
+            conteudo.Url = request.Url.Trim();
+            conteudo.UrlThumbnail = request.UrlThumbnail;
+            conteudo.DuracaoMinutos = request.DuracaoMinutos;
+            conteudo.CategoriaConteudoId = categoria?.Id;
+            conteudo.CategoriaConteudo = categoria;
+            conteudo.PublicadoEm = !conteudo.Publicado && publicado ? now : conteudo.PublicadoEm;
+            conteudo.Publicado = publicado;
+            conteudo.Destaque = request.Destaque ?? conteudo.Destaque;
+            conteudo.Ordem = request.Ordem;
+            conteudo.AtualizadoEm = now;
+
+            if (request.MateriaisApoio is not null)
+            {
+                // The bulk deletion executes immediately and must share the transaction with SaveChanges.
+                await _conteudos.DeleteMateriaisApoioAsync(conteudo.Id, cancellationToken);
+
+                foreach (var material in BuildMateriaisApoio(request.MateriaisApoio, now))
+                {
+                    material.ConteudoId = conteudo.Id;
+                    _conteudos.AddMaterialApoio(material);
+                }
+            }
+
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            // Read back database values (including timestamp precision) before releasing the row lock.
+            await _conteudos.ReloadAsync(conteudo, cancellationToken);
+            response = ToResponse(conteudo);
+        }, cancellationToken);
+
+        return response;
     }
 
-    public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
+        _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            var conteudo = await _conteudos.GetByIdForUpdateAsync(id, cancellationToken)
+                ?? throw new AppException("Conteudo nao encontrado.", 404);
+
+            _conteudos.Remove(conteudo);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
+
+    public Task<ConteudoResponse> UpdatePublicacaoAsync(Guid id, ConteudoPublicacaoRequest request, CancellationToken cancellationToken = default) =>
+        ChangePublicationAsync(id, request.Publicado, cancellationToken);
+
+    public Task<ConteudoResponse> PublicarAsync(Guid id, CancellationToken cancellationToken = default) =>
+        ChangePublicationAsync(id, true, cancellationToken);
+
+    public Task<ConteudoResponse> DespublicarAsync(Guid id, CancellationToken cancellationToken = default) =>
+        ChangePublicationAsync(id, false, cancellationToken);
+
+    private async Task<ConteudoResponse> ChangePublicationAsync(Guid id, bool publicado, CancellationToken cancellationToken)
     {
-        var conteudo = await _conteudos.GetByIdAsync(id, true, cancellationToken)
-            ?? throw new AppException("Conteudo nao encontrado.", 404);
+        ConteudoResponse response = null!;
+        await _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            var conteudo = await _conteudos.GetByIdForUpdateAsync(id, cancellationToken)
+                ?? throw new AppException("Conteudo nao encontrado.", 404);
 
-        _conteudos.Remove(conteudo);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-    }
+            var now = DateTime.UtcNow;
+            conteudo.Publicado = publicado;
+            if (publicado)
+            {
+                conteudo.PublicadoEm ??= now;
+            }
+            conteudo.AtualizadoEm = now;
 
-    public async Task<ConteudoResponse> UpdatePublicacaoAsync(Guid id, ConteudoPublicacaoRequest request, CancellationToken cancellationToken = default) =>
-        request.Publicado ? await PublicarAsync(id, cancellationToken) : await DespublicarAsync(id, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _conteudos.ReloadAsync(conteudo, cancellationToken);
+            response = ToResponse(conteudo);
+        }, cancellationToken);
 
-    public async Task<ConteudoResponse> PublicarAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        var conteudo = await _conteudos.GetByIdAsync(id, true, cancellationToken)
-            ?? throw new AppException("Conteudo nao encontrado.", 404);
-        conteudo.Publicado = true;
-        conteudo.PublicadoEm ??= DateTime.UtcNow;
-        conteudo.AtualizadoEm = DateTime.UtcNow;
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return ToResponse(conteudo);
-    }
-
-    public async Task<ConteudoResponse> DespublicarAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        var conteudo = await _conteudos.GetByIdAsync(id, true, cancellationToken)
-            ?? throw new AppException("Conteudo nao encontrado.", 404);
-        conteudo.Publicado = false;
-        conteudo.AtualizadoEm = DateTime.UtcNow;
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return ToResponse(conteudo);
+        return response;
     }
 
     private static string BuildSlug(ConteudoRequest request) => string.IsNullOrWhiteSpace(request.Slug) ? Slug.From(request.Titulo) : Slug.From(request.Slug);
