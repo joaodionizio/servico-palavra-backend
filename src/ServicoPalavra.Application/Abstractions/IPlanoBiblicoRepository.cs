@@ -5,6 +5,7 @@ namespace ServicoPalavra.Application.Abstractions;
 
 public interface IPlanoBiblicoRepository
 {
+    Task LockUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default);
     Task<PlanoBiblicoUsuario?> GetAtivoAsync(Guid usuarioId, CancellationToken cancellationToken = default);
     Task<PlanoBiblicoUsuario?> GetByIdAsync(Guid id, Guid usuarioId, CancellationToken cancellationToken = default);
     Task<PlanoBiblicoUsuario?> GetByIdForUpdateAsync(Guid id, Guid usuarioId, CancellationToken cancellationToken = default);

@@ -46,7 +46,7 @@ public sealed class BiblePlanCalendarTests : IDisposable
         var clock = new CalendarClock(time, new ConfigurationBuilder().Build());
         var repository = new PlanoBiblicoRepository(db);
         var service = new PlanoBiblicoService(repository, new BiblePlanGeneratorService(repository),
-            new PlanoBiblicoCalendarService(repository, db), clock, db);
+            new PlanoBiblicoCalendarService(repository, db), clock, db, new PlanoBiblicoTransaction(repository, db));
 
         var result = complete
             ? await service.ConcluirDiaAsync(seeded.UserId, seeded.DayIds[0])
@@ -71,9 +71,11 @@ public sealed class BiblePlanCalendarTests : IDisposable
         var seeded = await SeedPlanAsync(db, [new DateOnly(2026, 10, 28)]);
         var beforeMidnight = new DateTimeOffset(2026, 10, 30, 2, 59, 59, TimeSpan.Zero);
         var time = new CalendarTestTimeProvider(beforeMidnight, beforeMidnight.AddSeconds(1));
+        var repository = new PlanoBiblicoRepository(db);
         var dashboard = new DashboardService(new DashboardReadRepository(db),
-            new PlanoBiblicoCalendarService(new PlanoBiblicoRepository(db), db),
-            new CalendarClock(time, new ConfigurationBuilder().Build()));
+            new PlanoBiblicoCalendarService(repository, db),
+            new CalendarClock(time, new ConfigurationBuilder().Build()),
+            new PlanoBiblicoTransaction(repository, db));
 
         var response = await dashboard.GetMeAsync(seeded.UserId);
 
@@ -133,7 +135,8 @@ public sealed class BiblePlanCalendarTests : IDisposable
             new BiblePlanGeneratorService(repository),
             calendar,
             clock,
-            db);
+            db,
+            new PlanoBiblicoTransaction(repository, db));
 
         await service.ConcluirDiaAsync(seeded.UserId, seeded.DayIds[0]);
 
@@ -170,7 +173,8 @@ public sealed class BiblePlanCalendarTests : IDisposable
             new BiblePlanGeneratorService(repository),
             calendar,
             clock,
-            db);
+            db,
+            new PlanoBiblicoTransaction(repository, db));
 
         await service.DesmarcarDiaAsync(seeded.UserId, seeded.DayIds[1]);
 

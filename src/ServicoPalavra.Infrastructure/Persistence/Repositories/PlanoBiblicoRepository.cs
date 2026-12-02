@@ -9,6 +9,23 @@ public sealed class PlanoBiblicoRepository : IPlanoBiblicoRepository
 {
     private readonly AppDbContext _db;
     public PlanoBiblicoRepository(AppDbContext db) => _db = db;
+
+    public async Task LockUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default)
+    {
+        if (_db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("O bloqueio do plano bíblico exige uma transação ativa.");
+        }
+
+        if (_db.Database.IsNpgsql())
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"""SELECT "Id" FROM "Usuarios" WHERE "Id" = {usuarioId} FOR NO KEY UPDATE""",
+                cancellationToken);
+        }
+        // SQLite serializa os escritores ao iniciar a transação.
+    }
+
     public Task<PlanoBiblicoUsuario?> GetAtivoAsync(Guid usuarioId, CancellationToken cancellationToken = default) => _db.PlanosBiblicosUsuario.FirstOrDefaultAsync(x => x.UsuarioId == usuarioId && x.Ativo && x.Status == Domain.Enums.StatusPlanoBiblico.Ativo, cancellationToken);
     public Task<PlanoBiblicoUsuario?> GetByIdAsync(Guid id, Guid usuarioId, CancellationToken cancellationToken = default) => _db.PlanosBiblicosUsuario.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.UsuarioId == usuarioId, cancellationToken);
     public Task<PlanoBiblicoUsuario?> GetByIdForUpdateAsync(Guid id, Guid usuarioId, CancellationToken cancellationToken = default) => _db.PlanosBiblicosUsuario.FirstOrDefaultAsync(x => x.Id == id && x.UsuarioId == usuarioId, cancellationToken);

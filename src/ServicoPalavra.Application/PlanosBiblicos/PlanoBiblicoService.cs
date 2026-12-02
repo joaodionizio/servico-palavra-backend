@@ -12,40 +12,44 @@ public sealed class PlanoBiblicoService : IPlanoBiblicoService
     private readonly IPlanoBiblicoCalendarService _calendar;
     private readonly ICalendarClock _clock;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly PlanoBiblicoTransaction _transaction;
 
     public PlanoBiblicoService(
         IPlanoBiblicoRepository planos,
         IBiblePlanGeneratorService generator,
         IPlanoBiblicoCalendarService calendar,
         ICalendarClock clock,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        PlanoBiblicoTransaction transaction)
     {
         _planos = planos;
         _generator = generator;
         _calendar = calendar;
         _clock = clock;
         _unitOfWork = unitOfWork;
+        _transaction = transaction;
     }
 
-    public async Task<PlanoBiblicoResponse?> GetAtivoAsync(Guid usuarioId, CancellationToken cancellationToken = default)
+    public Task<PlanoBiblicoResponse?> GetAtivoAsync(Guid usuarioId, CancellationToken cancellationToken = default)
     {
         var instant = _clock.GetCurrent();
-        var plano = await _planos.GetAtivoAsync(usuarioId, cancellationToken);
-        if (plano is null)
+        return _transaction.ExecuteAsync<PlanoBiblicoResponse?>(usuarioId, async () =>
         {
-            return null;
-        }
+            var plano = await _planos.GetAtivoAsync(usuarioId, cancellationToken);
+            if (plano is null)
+            {
+                return null;
+            }
 
-        await _calendar.RealignForReadAsync(usuarioId, plano.Id, instant, cancellationToken);
-        return ToResponse(plano);
+            await _calendar.RealignForReadAsync(usuarioId, plano.Id, instant, cancellationToken);
+            return ToResponse(plano);
+        }, cancellationToken);
     }
 
-    public async Task<PlanoBiblicoResponse> CriarAsync(Guid usuarioId, CriarPlanoBiblicoRequest request, CancellationToken cancellationToken = default)
+    public Task<PlanoBiblicoResponse> CriarAsync(Guid usuarioId, CriarPlanoBiblicoRequest request, CancellationToken cancellationToken = default)
     {
         var instant = _clock.GetCurrent();
-        PlanoBiblicoUsuario? plano = null;
-
-        await _unitOfWork.ExecuteInTransactionAsync(async () =>
+        return _transaction.ExecuteAsync(usuarioId, async () =>
         {
             var ativo = await _planos.GetAtivoAsync(usuarioId, cancellationToken);
             if (ativo is not null)
@@ -53,22 +57,19 @@ public sealed class PlanoBiblicoService : IPlanoBiblicoService
                 throw new AppException("Usuario ja possui plano biblico ativo.");
             }
 
-            plano = await _generator.GenerateAsync(
+            var plano = await _generator.GenerateAsync(
                 usuarioId, request.Nome, request.DuracaoAnos, request.DuracaoMeses, request.DataInicio ?? instant.Today,
                 ModoCriacaoPlanoBiblico.NovoDoInicio, 1, null, instant.UtcNow.UtcDateTime, cancellationToken);
             _planos.Add(plano);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return ToResponse(plano);
         }, cancellationToken);
-
-        return ToResponse(plano!);
     }
 
-    public async Task<PlanoBiblicoResponse> AlterarAsync(Guid usuarioId, AlterarPlanoBiblicoRequest request, CancellationToken cancellationToken = default)
+    public Task<PlanoBiblicoResponse> AlterarAsync(Guid usuarioId, AlterarPlanoBiblicoRequest request, CancellationToken cancellationToken = default)
     {
         var instant = _clock.GetCurrent();
-        PlanoBiblicoUsuario? novoPlano = null;
-
-        await _unitOfWork.ExecuteInTransactionAsync(async () =>
+        return _transaction.ExecuteAsync(usuarioId, async () =>
         {
             var planoAtual = await _planos.GetAtivoAsync(usuarioId, cancellationToken)
                 ?? throw new AppException("Plano biblico ativo nao encontrado.", 404);
@@ -76,7 +77,7 @@ public sealed class PlanoBiblicoService : IPlanoBiblicoService
             var continuar = request.Modo == ModoAlteracaoPlanoBiblico.ContinuarDeOndeParei;
             var ordemInicio = continuar ? (posicao?.UltimaOrdemConcluida ?? 0) + 1 : 1;
             var modo = continuar ? ModoCriacaoPlanoBiblico.Continuacao : ModoCriacaoPlanoBiblico.Reinicio;
-            novoPlano = await _generator.GenerateAsync(
+            var novoPlano = await _generator.GenerateAsync(
                 usuarioId, planoAtual.Nome, request.DuracaoAnos, request.DuracaoMeses, instant.Today,
                 modo, ordemInicio, planoAtual.Id, instant.UtcNow.UtcDateTime, cancellationToken);
 
@@ -86,25 +87,32 @@ public sealed class PlanoBiblicoService : IPlanoBiblicoService
 
             _planos.Add(novoPlano);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return ToResponse(novoPlano);
         }, cancellationToken);
-
-        return ToResponse(novoPlano!);
     }
 
-    public async Task<PlanoBiblicoResponse> GetAsync(Guid usuarioId, Guid planoId, CancellationToken cancellationToken = default)
+    public Task<PlanoBiblicoResponse> GetAsync(Guid usuarioId, Guid planoId, CancellationToken cancellationToken = default)
     {
-        await _calendar.RealignForReadAsync(usuarioId, planoId, _clock.GetCurrent(), cancellationToken);
-        return ToResponse(await _planos.GetByIdAsync(planoId, usuarioId, cancellationToken)
-            ?? throw new AppException("Plano biblico nao encontrado.", 404));
+        var instant = _clock.GetCurrent();
+        return _transaction.ExecuteAsync(usuarioId, async () =>
+        {
+            await _calendar.RealignForReadAsync(usuarioId, planoId, instant, cancellationToken);
+            return ToResponse(await _planos.GetByIdAsync(planoId, usuarioId, cancellationToken)
+                ?? throw new AppException("Plano biblico nao encontrado.", 404));
+        }, cancellationToken);
     }
 
     public async Task<IReadOnlyList<PlanoBiblicoResponse>> GetHistoricoAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
         (await _planos.ListHistoricoAsync(usuarioId, cancellationToken)).Select(ToResponse).ToList();
 
-    public async Task<IReadOnlyList<PlanoBiblicoDiaResponse>> ListDiasAsync(Guid usuarioId, Guid planoId, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<PlanoBiblicoDiaResponse>> ListDiasAsync(Guid usuarioId, Guid planoId, CancellationToken cancellationToken = default)
     {
-        await _calendar.RealignForReadAsync(usuarioId, planoId, _clock.GetCurrent(), cancellationToken);
-        return await _planos.ListDiaResponsesAsync(planoId, usuarioId, cancellationToken);
+        var instant = _clock.GetCurrent();
+        return _transaction.ExecuteAsync(usuarioId, async () =>
+        {
+            await _calendar.RealignForReadAsync(usuarioId, planoId, instant, cancellationToken);
+            return await _planos.ListDiaResponsesAsync(planoId, usuarioId, cancellationToken);
+        }, cancellationToken);
     }
 
     public async Task<PosicaoBiblicaResponse> GetPosicaoAtualAsync(Guid usuarioId, CancellationToken cancellationToken = default)
@@ -113,58 +121,61 @@ public sealed class PlanoBiblicoService : IPlanoBiblicoService
         return new PosicaoBiblicaResponse(posicao?.UltimaOrdemConcluida ?? 0, posicao?.UltimaBaseBiblicaConcluidaId);
     }
 
-    public async Task<PlanoBiblicoDiaResponse> ConcluirDiaAsync(Guid usuarioId, Guid diaId, CancellationToken cancellationToken = default) =>
-        await AlterarConclusaoDiaAsync(usuarioId, diaId, concluido: true, cancellationToken);
+    public Task<PlanoBiblicoDiaResponse> ConcluirDiaAsync(Guid usuarioId, Guid diaId, CancellationToken cancellationToken = default) =>
+        AlterarConclusaoDiaAsync(usuarioId, diaId, concluido: true, cancellationToken);
 
-    public async Task<PlanoBiblicoDiaResponse> DesmarcarDiaAsync(Guid usuarioId, Guid diaId, CancellationToken cancellationToken = default) =>
-        await AlterarConclusaoDiaAsync(usuarioId, diaId, concluido: false, cancellationToken);
+    public Task<PlanoBiblicoDiaResponse> DesmarcarDiaAsync(Guid usuarioId, Guid diaId, CancellationToken cancellationToken = default) =>
+        AlterarConclusaoDiaAsync(usuarioId, diaId, concluido: false, cancellationToken);
 
-    private async Task<PlanoBiblicoDiaResponse> AlterarConclusaoDiaAsync(Guid usuarioId, Guid diaId, bool concluido, CancellationToken cancellationToken)
+    private Task<PlanoBiblicoDiaResponse> AlterarConclusaoDiaAsync(Guid usuarioId, Guid diaId, bool concluido, CancellationToken cancellationToken)
     {
         var instant = _clock.GetCurrent();
         var now = instant.UtcNow.UtcDateTime;
 
-        await _unitOfWork.ExecuteInTransactionAsync(async () =>
+        return _transaction.ExecuteAsync(usuarioId, async () =>
         {
             var dia = await _planos.GetDiaAsync(diaId, usuarioId, cancellationToken)
                 ?? throw new AppException("Dia do plano nao encontrado.", 404);
             var progresso = await _planos.GetProgressoLeituraAsync(usuarioId, dia.Id, cancellationToken);
 
-            if (progresso is null)
+            if ((progresso?.Concluido ?? false) != concluido)
             {
-                _planos.Add(new ProgressoLeitura
+                if (progresso is null)
                 {
-                    Id = Guid.NewGuid(),
-                    UsuarioId = usuarioId,
-                    PlanoBiblicoDiaId = dia.Id,
-                    Concluido = concluido,
-                    ConcluidoEm = concluido ? now : null,
-                    CriadoEm = now
-                });
-            }
-            else
-            {
-                progresso.Concluido = concluido;
-                progresso.ConcluidoEm = concluido ? now : null;
-                progresso.AtualizadoEm = now;
+                    _planos.Add(new ProgressoLeitura
+                    {
+                        Id = Guid.NewGuid(),
+                        UsuarioId = usuarioId,
+                        PlanoBiblicoDiaId = dia.Id,
+                        Concluido = true,
+                        ConcluidoEm = now,
+                        CriadoEm = now
+                    });
+                }
+                else
+                {
+                    progresso.Concluido = concluido;
+                    progresso.ConcluidoEm = concluido ? now : null;
+                    progresso.AtualizadoEm = now;
+                }
+
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                await RecalcularPosicaoBiblicaAsync(usuarioId, now, cancellationToken);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+                if (concluido)
+                {
+                    await _calendar.RealignAfterCompletionAsync(usuarioId, dia.PlanoBiblicoUsuarioId, instant, cancellationToken);
+                }
+                else
+                {
+                    await _calendar.RealignAfterReopenAsync(usuarioId, dia.PlanoBiblicoUsuarioId, instant, cancellationToken);
+                }
             }
 
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
-            await RecalcularPosicaoBiblicaAsync(usuarioId, now, cancellationToken);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-            if (concluido)
-            {
-                await _calendar.RealignAfterCompletionAsync(usuarioId, dia.PlanoBiblicoUsuarioId, instant, cancellationToken);
-            }
-            else
-            {
-                await _calendar.RealignAfterReopenAsync(usuarioId, dia.PlanoBiblicoUsuarioId, instant, cancellationToken);
-            }
+            return await _planos.GetDiaResponseAsync(diaId, usuarioId, cancellationToken)
+                ?? throw new AppException("Dia do plano nao encontrado.", 404);
         }, cancellationToken);
-
-        return await _planos.GetDiaResponseAsync(diaId, usuarioId, cancellationToken)
-            ?? throw new AppException("Dia do plano nao encontrado.", 404);
     }
 
     private async Task RecalcularPosicaoBiblicaAsync(Guid usuarioId, DateTime now, CancellationToken cancellationToken)

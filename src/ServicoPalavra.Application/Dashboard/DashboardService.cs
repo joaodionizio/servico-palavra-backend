@@ -8,15 +8,18 @@ public sealed class DashboardService : IDashboardService
     private readonly IDashboardReadRepository _dashboard;
     private readonly IPlanoBiblicoCalendarService _calendar;
     private readonly ICalendarClock _clock;
+    private readonly PlanoBiblicoTransaction _transaction;
 
     public DashboardService(
         IDashboardReadRepository dashboard,
         IPlanoBiblicoCalendarService calendar,
-        ICalendarClock clock)
+        ICalendarClock clock,
+        PlanoBiblicoTransaction transaction)
     {
         _dashboard = dashboard;
         _calendar = calendar;
         _clock = clock;
+        _transaction = transaction;
     }
 
     public async Task<DashboardMeResponse> GetMeAsync(Guid usuarioId, CancellationToken cancellationToken = default)
@@ -29,17 +32,18 @@ public sealed class DashboardService : IDashboardService
             return result.Response;
         }
 
-        var changed = await _calendar.RealignForReadAsync(
-            usuarioId,
-            result.Response.PlanoBiblicoAtivo.Id,
-            instant,
-            cancellationToken);
-
-        if (!changed)
+        return await _transaction.ExecuteAsync(usuarioId, async () =>
         {
-            return result.Response;
-        }
+            // O sinal inicial pode ficar obsoleto enquanto outra operação detém o bloqueio.
+            var current = await _dashboard.GetMeAsync(usuarioId, instant.Today, cancellationToken);
+            var plano = current.Response.PlanoBiblicoAtivo;
+            if (current.NeedsCalendarRealignment && plano is not null &&
+                await _calendar.RealignForReadAsync(usuarioId, plano.Id, instant, cancellationToken))
+            {
+                return (await _dashboard.GetMeAsync(usuarioId, instant.Today, cancellationToken)).Response;
+            }
 
-        return (await _dashboard.GetMeAsync(usuarioId, instant.Today, cancellationToken)).Response;
+            return current.Response;
+        }, cancellationToken);
     }
 }

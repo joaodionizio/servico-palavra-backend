@@ -345,7 +345,8 @@ public sealed class BiblePlanGenerationTests : IDisposable
             .Build();
         var repository = new PlanoBiblicoRepository(db);
         return new PlanoBiblicoService(repository, new BiblePlanGeneratorService(repository),
-            new PlanoBiblicoCalendarService(repository, db), new CalendarClock(time, configuration), db);
+            new PlanoBiblicoCalendarService(repository, db), new CalendarClock(time, configuration),
+            db, new PlanoBiblicoTransaction(repository, db));
     }
 
     private static async Task<Guid> SeedUserAsync(AppDbContext db)
@@ -364,7 +365,7 @@ public sealed class BiblePlanGenerationTests : IDisposable
         return user.Id;
     }
 
-    private static string FindRepositoryFile(string relativePath)
+    internal static string FindRepositoryFile(string relativePath)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null)
