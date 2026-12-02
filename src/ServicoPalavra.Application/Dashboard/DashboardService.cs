@@ -21,8 +21,8 @@ public sealed class DashboardService : IDashboardService
 
     public async Task<DashboardMeResponse> GetMeAsync(Guid usuarioId, CancellationToken cancellationToken = default)
     {
-        var today = _clock.Today;
-        var result = await _dashboard.GetMeAsync(usuarioId, today, cancellationToken);
+        var instant = _clock.GetCurrent();
+        var result = await _dashboard.GetMeAsync(usuarioId, instant.Today, cancellationToken);
 
         if (!result.NeedsCalendarRealignment || result.Response.PlanoBiblicoAtivo is null)
         {
@@ -32,6 +32,7 @@ public sealed class DashboardService : IDashboardService
         var changed = await _calendar.RealignForReadAsync(
             usuarioId,
             result.Response.PlanoBiblicoAtivo.Id,
+            instant,
             cancellationToken);
 
         if (!changed)
@@ -39,6 +40,6 @@ public sealed class DashboardService : IDashboardService
             return result.Response;
         }
 
-        return (await _dashboard.GetMeAsync(usuarioId, today, cancellationToken)).Response;
+        return (await _dashboard.GetMeAsync(usuarioId, instant.Today, cancellationToken)).Response;
     }
 }

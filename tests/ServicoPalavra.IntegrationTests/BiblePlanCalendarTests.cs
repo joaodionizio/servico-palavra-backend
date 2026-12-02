@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using ServicoPalavra.Application.Abstractions;
+using ServicoPalavra.Application.Dashboard;
 using ServicoPalavra.Application.PlanosBiblicos;
 using ServicoPalavra.Domain.Entities;
 using ServicoPalavra.Domain.Enums;
@@ -23,10 +24,63 @@ public sealed class BiblePlanCalendarTests : IDisposable
                 ["Calendar:TimeZone"] = "America/Sao_Paulo"
             })
             .Build();
-        var clock = new CalendarClock(new FixedTimeProvider(utcNow), configuration);
+        var clock = new CalendarClock(new CalendarTestTimeProvider(utcNow), configuration);
 
-        Assert.Equal(utcNow, clock.UtcNow);
-        Assert.Equal(new DateOnly(2026, 10, 29), clock.Today);
+        var instant = clock.GetCurrent();
+
+        Assert.Equal(utcNow, instant.UtcNow);
+        Assert.Equal(new DateOnly(2026, 10, 29), instant.Today);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Progress_and_schedule_use_same_instant_when_civil_midnight_passes(bool complete)
+    {
+        await using var db = await CreateDbAsync();
+        var seeded = await SeedPlanAsync(
+            db, [new DateOnly(2026, 10, 27), new DateOnly(2026, 10, 28)],
+            completedDayNumbers: complete ? [] : [1]);
+        var beforeMidnight = new DateTimeOffset(2026, 10, 30, 2, 59, 59, TimeSpan.Zero);
+        var time = new CalendarTestTimeProvider(beforeMidnight, beforeMidnight.AddSeconds(1));
+        var clock = new CalendarClock(time, new ConfigurationBuilder().Build());
+        var repository = new PlanoBiblicoRepository(db);
+        var service = new PlanoBiblicoService(repository, new BiblePlanGeneratorService(repository),
+            new PlanoBiblicoCalendarService(repository, db), clock, db);
+
+        var result = complete
+            ? await service.ConcluirDiaAsync(seeded.UserId, seeded.DayIds[0])
+            : await service.DesmarcarDiaAsync(seeded.UserId, seeded.DayIds[0]);
+
+        var progress = await db.ProgressosLeitura.AsNoTracking().SingleAsync();
+        var position = await db.PosicoesBiblicasUsuario.AsNoTracking().SingleAsync();
+        var days = await db.PlanosBiblicosDias.AsNoTracking().OrderBy(x => x.DiaNumero).ToListAsync();
+        Assert.Equal(complete, result.Concluido);
+        Assert.Equal(complete ? beforeMidnight.UtcDateTime : (DateTime?)null, progress.ConcluidoEm);
+        Assert.Equal(beforeMidnight.UtcDateTime, position.AtualizadoEm);
+        Assert.Equal(new DateOnly(2026, 10, complete ? 27 : 29), days[0].DataPrevista);
+        Assert.Equal(new DateOnly(2026, 10, 30), days[1].DataPrevista);
+        Assert.Equal(beforeMidnight.UtcDateTime, days[1].AtualizadoEm);
+        Assert.Equal(1, time.ReadCount);
+    }
+
+    [Fact]
+    public async Task Dashboard_reuses_one_civil_day_for_detection_repair_and_response()
+    {
+        await using var db = await CreateDbAsync();
+        var seeded = await SeedPlanAsync(db, [new DateOnly(2026, 10, 28)]);
+        var beforeMidnight = new DateTimeOffset(2026, 10, 30, 2, 59, 59, TimeSpan.Zero);
+        var time = new CalendarTestTimeProvider(beforeMidnight, beforeMidnight.AddSeconds(1));
+        var dashboard = new DashboardService(new DashboardReadRepository(db),
+            new PlanoBiblicoCalendarService(new PlanoBiblicoRepository(db), db),
+            new CalendarClock(time, new ConfigurationBuilder().Build()));
+
+        var response = await dashboard.GetMeAsync(seeded.UserId);
+
+        Assert.Equal(new DateOnly(2026, 10, 29), response.LeituraHoje?.DataPrevista);
+        var day = await db.PlanosBiblicosDias.AsNoTracking().SingleAsync();
+        Assert.Equal(beforeMidnight.UtcDateTime, day.AtualizadoEm);
+        Assert.Equal(1, time.ReadCount);
     }
 
     [Fact]
@@ -40,9 +94,9 @@ public sealed class BiblePlanCalendarTests : IDisposable
         var clock = new FixedCalendarClock(
             new DateTimeOffset(2026, 10, 29, 15, 0, 0, TimeSpan.Zero),
             new DateOnly(2026, 10, 29));
-        var service = CreateCalendarService(db, clock);
+        var service = new PlanoBiblicoCalendarService(new PlanoBiblicoRepository(db), db);
 
-        var changed = await service.RealignForReadAsync(seeded.UserId, seeded.PlanId);
+        var changed = await service.RealignForReadAsync(seeded.UserId, seeded.PlanId, clock.GetCurrent());
         Assert.True(changed);
 
         db.ChangeTracker.Clear();
@@ -59,7 +113,7 @@ public sealed class BiblePlanCalendarTests : IDisposable
         Assert.Equal(new DateOnly(2026, 10, 30), plan.DataFimPrevista);
         Assert.Equal(days.Count, days.Where(x => x.DataPrevista.HasValue).Select(x => x.DataPrevista).Distinct().Count());
 
-        var changedAgain = await service.RealignForReadAsync(seeded.UserId, seeded.PlanId);
+        var changedAgain = await service.RealignForReadAsync(seeded.UserId, seeded.PlanId, clock.GetCurrent());
         Assert.False(changedAgain);
     }
 
@@ -73,7 +127,7 @@ public sealed class BiblePlanCalendarTests : IDisposable
         var utcNow = new DateTimeOffset(2026, 10, 29, 23, 30, 0, TimeSpan.Zero);
         var clock = new FixedCalendarClock(utcNow, new DateOnly(2026, 10, 29));
         var repository = new PlanoBiblicoRepository(db);
-        var calendar = new PlanoBiblicoCalendarService(repository, db, clock);
+        var calendar = new PlanoBiblicoCalendarService(repository, db);
         var service = new PlanoBiblicoService(
             repository,
             new BiblePlanGeneratorService(repository),
@@ -110,7 +164,7 @@ public sealed class BiblePlanCalendarTests : IDisposable
             new DateTimeOffset(2026, 10, 29, 18, 0, 0, TimeSpan.Zero),
             new DateOnly(2026, 10, 29));
         var repository = new PlanoBiblicoRepository(db);
-        var calendar = new PlanoBiblicoCalendarService(repository, db, clock);
+        var calendar = new PlanoBiblicoCalendarService(repository, db);
         var service = new PlanoBiblicoService(
             repository,
             new BiblePlanGeneratorService(repository),
@@ -146,9 +200,9 @@ public sealed class BiblePlanCalendarTests : IDisposable
         var clock = new FixedCalendarClock(
             new DateTimeOffset(2026, 10, 29, 15, 0, 0, TimeSpan.Zero),
             new DateOnly(2026, 10, 29));
-        var service = CreateCalendarService(db, clock);
+        var service = new PlanoBiblicoCalendarService(new PlanoBiblicoRepository(db), db);
 
-        await service.RealignForReadAsync(seeded.UserId, seeded.PlanId);
+        await service.RealignForReadAsync(seeded.UserId, seeded.PlanId, clock.GetCurrent());
 
         db.ChangeTracker.Clear();
         var days = await db.PlanosBiblicosDias
@@ -175,9 +229,9 @@ public sealed class BiblePlanCalendarTests : IDisposable
         var clock = new FixedCalendarClock(
             new DateTimeOffset(2026, 10, 29, 12, 0, 0, TimeSpan.Zero),
             new DateOnly(2026, 10, 29));
-        var service = CreateCalendarService(db, clock);
+        var service = new PlanoBiblicoCalendarService(new PlanoBiblicoRepository(db), db);
 
-        var changed = await service.RealignForReadAsync(seeded.UserId, seeded.PlanId);
+        var changed = await service.RealignForReadAsync(seeded.UserId, seeded.PlanId, clock.GetCurrent());
         Assert.True(changed);
 
         db.ChangeTracker.Clear();
@@ -208,12 +262,6 @@ public sealed class BiblePlanCalendarTests : IDisposable
         var db = new AppDbContext(options);
         await db.Database.EnsureCreatedAsync();
         return db;
-    }
-
-    private static PlanoBiblicoCalendarService CreateCalendarService(AppDbContext db, ICalendarClock clock)
-    {
-        var repository = new PlanoBiblicoRepository(db);
-        return new PlanoBiblicoCalendarService(repository, db, clock);
     }
 
     private static async Task<SeededPlan> SeedPlanAsync(
@@ -307,12 +355,18 @@ public sealed class BiblePlanCalendarTests : IDisposable
 
     private sealed class FixedCalendarClock(DateTimeOffset utcNow, DateOnly today) : ICalendarClock
     {
-        public DateTimeOffset UtcNow { get; } = utcNow;
-        public DateOnly Today { get; } = today;
+        public CalendarInstant GetCurrent() => new(utcNow, today);
     }
 
-    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+}
+
+internal sealed class CalendarTestTimeProvider(DateTimeOffset first, DateTimeOffset? later = null) : TimeProvider
+{
+    public int ReadCount { get; private set; }
+
+    public override DateTimeOffset GetUtcNow()
     {
-        public override DateTimeOffset GetUtcNow() => utcNow;
+        ReadCount++;
+        return ReadCount == 1 ? first : later ?? first;
     }
 }

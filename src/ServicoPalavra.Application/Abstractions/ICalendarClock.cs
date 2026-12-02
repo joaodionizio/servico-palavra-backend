@@ -2,6 +2,7 @@ namespace ServicoPalavra.Application.Abstractions;
 
 public interface ICalendarClock
 {
-    DateTimeOffset UtcNow { get; }
-    DateOnly Today { get; }
+    CalendarInstant GetCurrent();
 }
+
+public readonly record struct CalendarInstant(DateTimeOffset UtcNow, DateOnly Today);

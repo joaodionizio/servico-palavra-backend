@@ -127,6 +127,8 @@ Criacao de plano:
 }
 ```
 
+`dataInicio` é opcional. Quando omitida ou nula, a API usa o dia civil de `Calendar:TimeZone` (padrão `America/Sao_Paulo`). Uma data explícita válida em `YYYY-MM-DD` continua sendo usada. A resposta devolve a data efetiva em `dataInicio`.
+
 Alteracao de plano:
 
 ```json

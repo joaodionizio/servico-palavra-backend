@@ -14,5 +14,6 @@ public interface IBiblePlanGeneratorService
         ModoCriacaoPlanoBiblico modo,
         int ordemInicio,
         Guid? planoOrigemId,
+        DateTime criadoEmUtc,
         CancellationToken cancellationToken = default);
 }

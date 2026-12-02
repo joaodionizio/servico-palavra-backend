@@ -7,30 +7,28 @@ public sealed class PlanoBiblicoCalendarService : IPlanoBiblicoCalendarService
 {
     private readonly IPlanoBiblicoRepository _planos;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly ICalendarClock _clock;
 
     public PlanoBiblicoCalendarService(
         IPlanoBiblicoRepository planos,
-        IUnitOfWork unitOfWork,
-        ICalendarClock clock)
+        IUnitOfWork unitOfWork)
     {
         _planos = planos;
         _unitOfWork = unitOfWork;
-        _clock = clock;
     }
 
-    public Task<bool> RealignForReadAsync(Guid usuarioId, Guid planoId, CancellationToken cancellationToken = default) =>
-        RealignAsync(usuarioId, planoId, _clock.Today, onlyWhenStale: true, cancellationToken);
+    public Task<bool> RealignForReadAsync(Guid usuarioId, Guid planoId, CalendarInstant instant, CancellationToken cancellationToken = default) =>
+        RealignAsync(usuarioId, planoId, instant, instant.Today, onlyWhenStale: true, cancellationToken);
 
-    public Task<bool> RealignAfterCompletionAsync(Guid usuarioId, Guid planoId, CancellationToken cancellationToken = default) =>
-        RealignAsync(usuarioId, planoId, _clock.Today.AddDays(1), onlyWhenStale: false, cancellationToken);
+    public Task<bool> RealignAfterCompletionAsync(Guid usuarioId, Guid planoId, CalendarInstant instant, CancellationToken cancellationToken = default) =>
+        RealignAsync(usuarioId, planoId, instant, instant.Today.AddDays(1), onlyWhenStale: false, cancellationToken);
 
-    public Task<bool> RealignAfterReopenAsync(Guid usuarioId, Guid planoId, CancellationToken cancellationToken = default) =>
-        RealignAsync(usuarioId, planoId, _clock.Today, onlyWhenStale: false, cancellationToken);
+    public Task<bool> RealignAfterReopenAsync(Guid usuarioId, Guid planoId, CalendarInstant instant, CancellationToken cancellationToken = default) =>
+        RealignAsync(usuarioId, planoId, instant, instant.Today, onlyWhenStale: false, cancellationToken);
 
     private async Task<bool> RealignAsync(
         Guid usuarioId,
         Guid planoId,
+        CalendarInstant instant,
         DateOnly startDate,
         bool onlyWhenStale,
         CancellationToken cancellationToken)
@@ -44,8 +42,7 @@ public sealed class PlanoBiblicoCalendarService : IPlanoBiblicoCalendarService
         var pendentes = await _planos.ListDiasPendentesForUpdateAsync(planoId, usuarioId, cancellationToken);
         var datasConcluidas = await _planos.ListDatasDiasConcluidosAsync(planoId, usuarioId, cancellationToken);
         var datasConcluidasSet = datasConcluidas.ToHashSet();
-        var hoje = _clock.Today;
-        var now = _clock.UtcNow.UtcDateTime;
+        var now = instant.UtcNow.UtcDateTime;
 
         if (onlyWhenStale)
         {
@@ -55,7 +52,7 @@ public sealed class PlanoBiblicoCalendarService : IPlanoBiblicoCalendarService
                 .ToArray();
 
             var needsRealignment =
-                pendentes.Any(x => !x.DataPrevista.HasValue || x.DataPrevista.Value < hoje) ||
+                pendentes.Any(x => !x.DataPrevista.HasValue || x.DataPrevista.Value < instant.Today) ||
                 datasPendentes.Distinct().Count() != datasPendentes.Length ||
                 datasPendentes.Any(datasConcluidasSet.Contains);
 

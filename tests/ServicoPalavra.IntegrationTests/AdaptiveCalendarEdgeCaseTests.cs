@@ -20,11 +20,11 @@ public sealed class AdaptiveCalendarEdgeCaseTests : IDisposable
             new DateOnly(2026, 11, 1),
             new DateOnly(2026, 11, 1)
         ]);
-        var clock = new FixedCalendarClock(today);
+        var instant = new CalendarInstant(new DateTimeOffset(2026, 10, 29, 15, 0, 0, TimeSpan.Zero), today);
         var repository = new PlanoBiblicoRepository(db);
-        var calendar = new PlanoBiblicoCalendarService(repository, db, clock);
+        var calendar = new PlanoBiblicoCalendarService(repository, db);
 
-        var changed = await calendar.RealignForReadAsync(seeded.UserId, seeded.PlanId);
+        var changed = await calendar.RealignForReadAsync(seeded.UserId, seeded.PlanId, instant);
 
         Assert.True(changed);
         db.ChangeTracker.Clear();
@@ -59,10 +59,9 @@ public sealed class AdaptiveCalendarEdgeCaseTests : IDisposable
         Assert.True(before.Response.LeituraHoje.Concluido);
 
         var calendar = new PlanoBiblicoCalendarService(
-            new PlanoBiblicoRepository(db),
-            db,
-            new FixedCalendarClock(today));
-        Assert.True(await calendar.RealignForReadAsync(seeded.UserId, seeded.PlanId));
+            new PlanoBiblicoRepository(db), db);
+        var instant = new CalendarInstant(new DateTimeOffset(2026, 10, 29, 15, 0, 0, TimeSpan.Zero), today);
+        Assert.True(await calendar.RealignForReadAsync(seeded.UserId, seeded.PlanId, instant));
 
         db.ChangeTracker.Clear();
         var after = await dashboard.GetMeAsync(seeded.UserId, today);
@@ -180,10 +179,4 @@ public sealed class AdaptiveCalendarEdgeCaseTests : IDisposable
     }
 
     private sealed record SeededPlan(Guid UserId, Guid PlanId);
-
-    private sealed class FixedCalendarClock(DateOnly today) : ICalendarClock
-    {
-        public DateTimeOffset UtcNow { get; } = new(2026, 10, 29, 15, 0, 0, TimeSpan.Zero);
-        public DateOnly Today { get; } = today;
-    }
 }

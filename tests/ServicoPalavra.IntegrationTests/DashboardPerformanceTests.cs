@@ -37,7 +37,7 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var today = scope.ServiceProvider.GetRequiredService<ICalendarClock>().Today;
+            var today = scope.ServiceProvider.GetRequiredService<ICalendarClock>().GetCurrent().Today;
             db.PlanosBiblicosUsuario.Add(new PlanoBiblicoUsuario
             {
                 Id = planId,

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using ServicoPalavra.Application.Abstractions;
 using ServicoPalavra.Application.Auth;
 using ServicoPalavra.Application.Categorias;
 using ServicoPalavra.Application.Conteudos;
@@ -616,6 +617,32 @@ public sealed class SecurityTests : IClassFixture<SecurityWebApplicationFactory>
         var crossRead = await _client.GetAsync($"/api/planos-biblicos/{planBId}");
 
         Assert.Equal(HttpStatusCode.NotFound, crossRead.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Biblical_plan_creation_accepts_omitted_or_explicit_date(bool explicitDate)
+    {
+        await SeedBibleBaseAsync();
+        await RegisterAsync("Usuario Data Civil", $"data-civil-{explicitDate}@tests.local");
+        var clock = _factory.Services.GetRequiredService<ICalendarClock>();
+        var before = clock.GetCurrent().Today;
+        using var created = explicitDate
+            ? await _client.PostAsJsonAsync("/api/planos-biblicos", new { nome = "Plano", duracaoAnos = 0, duracaoMeses = 1, dataInicio = "2027-02-10" })
+            : await _client.PostAsJsonAsync("/api/planos-biblicos", new { nome = "Plano", duracaoAnos = 0, duracaoMeses = 1 });
+        var after = clock.GetCurrent().Today;
+
+        await EnsureSuccessAsync(created);
+        var start = DateOnly.ParseExact(await ReadStringAsync(created, "dataInicio"), "yyyy-MM-dd", null);
+        if (explicitDate)
+        {
+            Assert.Equal(new DateOnly(2027, 2, 10), start);
+        }
+        else
+        {
+            Assert.Contains(start, new[] { before, after });
+        }
     }
 
     [Fact]

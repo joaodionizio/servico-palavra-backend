@@ -25,6 +25,7 @@ public sealed class BiblePlanGeneratorService : IBiblePlanGeneratorService
         ModoCriacaoPlanoBiblico modo,
         int ordemInicio,
         Guid? planoOrigemId,
+        DateTime criadoEmUtc,
         CancellationToken cancellationToken = default)
     {
         var duracaoDias = CalculateDurationDays(duracaoAnos, duracaoMeses);
@@ -62,7 +63,7 @@ public sealed class BiblePlanGeneratorService : IBiblePlanGeneratorService
             ModoCriacao = modo,
             OrdemInicio = sequence[0].Ordem,
             OrdemFim = sequence[^1].Ordem,
-            CriadoEm = DateTime.UtcNow
+            CriadoEm = criadoEmUtc
         };
 
         var dayCount = duracaoDias;
@@ -89,7 +90,7 @@ public sealed class BiblePlanGeneratorService : IBiblePlanGeneratorService
                 MesNumero = (i / DaysPerMonth) + 1,
                 DataPrevista = dataInicio.AddDays(i),
                 LeiturasTexto = leiturasTexto,
-                CriadoEm = DateTime.UtcNow
+                CriadoEm = criadoEmUtc
             };
 
             foreach (var chapter in chapters)
