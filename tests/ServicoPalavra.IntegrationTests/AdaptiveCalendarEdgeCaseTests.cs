@@ -60,6 +60,28 @@ public sealed class AdaptiveCalendarEdgeCaseTests : IDisposable
         Assert.Equal(dates, await ReadDatesAsync(db, seeded.PlanId));
     }
 
+    [Fact]
+    public async Task Overdue_count_agrees_across_reads_even_with_duplicate_null_and_colliding_dates()
+    {
+        await using var db = await CreateDbAsync();
+        var yesterday = Today.AddDays(-1);
+        DateOnly?[] dates = [yesterday, yesterday, null, yesterday, Today];
+        var seeded = await SeedAsync(db, Today, dates, completedDayNumbers: [4], end: Today.AddDays(4));
+        var calendar = CreateCalendar(db);
+        var repository = new PlanoBiblicoRepository(db);
+
+        var active = await repository.GetAtivoComAtrasosAsync(seeded.UserId, Today, default);
+        var dashboard = await new DashboardReadRepository(db).GetMeAsync(seeded.UserId, Today);
+        var status = await calendar.GetSituacaoAsync(seeded.UserId, seeded.PlanId);
+
+        Assert.Equal(2, status.DiasEmAtraso);
+        Assert.Equal(status.DiasEmAtraso, active!.Value.DiasEmAtraso);
+        Assert.Equal(new CalendarioAtrasosResumoResponse(Today, 2), dashboard.PlanoBiblicoAtivo!.CalendarioAtrasos);
+        Assert.Equal(1, dashboard.LeituraHoje!.DiaNumero);
+        Assert.Equal(new CalendarioDiagnosticoResponse(1, 1, 1, true), status.Diagnostico);
+        Assert.Equal(dates, await ReadDatesAsync(db, seeded.PlanId));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

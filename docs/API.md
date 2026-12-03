@@ -149,6 +149,23 @@ O histórico e os dias dos planos substituídos estão disponíveis para consult
 
 Detalhes de BaseBiblica, sequencia pastoral, importacao e peso de leitura estao em `BIBLE_PLAN.md`.
 
+### Projeções do plano — Entrega 2.2.6
+
+`GET /api/planos-biblicos/ativo` e `GET /api/planos-biblicos/me/ativo` incluem `calendarioAtrasos` no plano ativo. `GET /api/dashboard/me` inclui o mesmo objeto em `planoBiblicoAtivo`. O objeto é aditivo e usa a mesma regra civil do endpoint de situação.
+
+```json
+{
+  "calendarioAtrasos": {
+    "hoje": "2026-12-03",
+    "diasEmAtraso": 5
+  }
+}
+```
+
+A lista de dias é a fonte de datas e de conclusões por leitura. A previsão de término vem de `dataFimPrevista`. No dashboard, o campo já existente `leituraHoje` representa a primeira pendência por número de dia na sequência pastoral. Retorna `null` quando o plano inteiro está concluído ou sem dias. Uma leitura concluída agendada para hoje deixa de ocultar a primeira pendência. O cliente que precisa de diagnósticos, previsão simulada ou token consulta as rotas de calendário.
+
+`GET /api/planos-biblicos/progresso/posicao-atual` segue retornando a maior ordem pastoral de um capítulo concluído **no plano ativo**, com o ID do capítulo. Com um sucessor recém-criado, sem conclusões próprias, responde com ordem `0` e ID `null`. A leitura calcula o valor a partir do progresso ativo e funciona com projeções persistidas antigas. A operação de continuar segue buscando a primeira lacuna do ciclo, inclusive quando alguém conclui e desmarca dias fora de ordem.
+
 ### Reajuste voluntário do calendário — Entrega 2.2.4
 
 As três rotas exigem sessão autenticada e são restritas ao plano ativo do titular. O cliente pode obter o ID com `GET /api/planos-biblicos/me/ativo`. As respostas de sucesso usam `Cache-Control: no-store`. As datas usam `YYYY-MM-DD` no fuso civil do backend, configurado por `Calendar:TimeZone` (padrão `America/Sao_Paulo`).
@@ -276,7 +293,7 @@ O token usa o Data Protection existente e vincula titular, plano, dia civil e im
 
 **Clientes antigos e publicação**
 
-As rotas e os formatos anteriores continuam disponíveis. Consultar o plano ou o dashboard e concluir ou desmarcar uma leitura agora preservam as datas e a previsão persistidas. A lista de dias continua incluindo as pendências vencidas, mesmo quando o dashboard apresenta a leitura de hoje. Criação e substituição continuam gerando seus próprios calendários. Manter, recusar ou fechar uma oferta é uma decisão do cliente e não chama a escrita de reajuste.
+As rotas e os formatos anteriores continuam disponíveis. Consultar o plano ou o dashboard e concluir ou desmarcar uma leitura agora preservam as datas e a previsão persistidas. A lista de dias continua incluindo as pendências vencidas e o dashboard apresenta a primeira pendência na sequência. Criação e substituição continuam gerando seus próprios calendários. Manter, recusar ou fechar uma oferta é uma decisão do cliente e não chama a escrita de reajuste.
 
 O frontend anterior não oferece o novo reajuste. Valide as versões em conjunto e libere o backend desta entrega somente quando o frontend que disponibiliza a ação voluntária puder entrar em serviço junto com ele. Planeje uma janela de corte que evite servir clientes antigos com o backend novo ou misturar instâncias que ainda façam reajustes automáticos com o fluxo voluntário. Para reverter, retire o fluxo voluntário junto com a restauração do par compatível anterior. O rollback de código preserva datas já confirmadas. Uma versão anterior pode voltar a mover pendências automaticamente nas próximas operações.
 

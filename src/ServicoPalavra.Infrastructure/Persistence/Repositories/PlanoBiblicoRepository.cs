@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using ServicoPalavra.Application.Abstractions;
 using ServicoPalavra.Application.PlanosBiblicos;
 using ServicoPalavra.Domain.Entities;
+using ServicoPalavra.Domain.Enums;
 
 namespace ServicoPalavra.Infrastructure.Persistence;
 
@@ -26,9 +27,25 @@ public sealed class PlanoBiblicoRepository : IPlanoBiblicoRepository
         // SQLite serializa os escritores ao iniciar a transação.
     }
 
-    public Task<PlanoBiblicoUsuario?> GetAtivoAsync(Guid usuarioId, bool forUpdate, CancellationToken cancellationToken = default) =>
-        (forUpdate ? _db.PlanosBiblicosUsuario.AsTracking() : _db.PlanosBiblicosUsuario.AsNoTracking())
-        .FirstOrDefaultAsync(x => x.UsuarioId == usuarioId && x.Ativo && x.Status == Domain.Enums.StatusPlanoBiblico.Ativo, cancellationToken);
+    public Task<PlanoBiblicoUsuario?> GetAtivoForUpdateAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+        PlanosAtivos(usuarioId).FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<(PlanoBiblicoUsuario Plano, int DiasEmAtraso)?> GetAtivoComAtrasosAsync(
+        Guid usuarioId, DateOnly today, CancellationToken cancellationToken)
+    {
+        var atrasados = _db.DiasPendentes(usuarioId).Where(dia => dia.DataPrevista < today);
+        var ativo = await PlanosAtivos(usuarioId).AsNoTracking()
+            .Select(plano => new
+            {
+                Plano = plano,
+                DiasEmAtraso = atrasados.Count(dia => dia.PlanoBiblicoUsuarioId == plano.Id)
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+        return ativo is null ? null : (ativo.Plano, ativo.DiasEmAtraso);
+    }
+
+    private IQueryable<PlanoBiblicoUsuario> PlanosAtivos(Guid usuarioId) =>
+        _db.PlanosBiblicosUsuario.Where(x => x.UsuarioId == usuarioId && x.Ativo && x.Status == StatusPlanoBiblico.Ativo);
 
     public Task<PlanoBiblicoUsuario?> GetByIdAsync(Guid id, Guid usuarioId, CancellationToken cancellationToken = default) => _db.PlanosBiblicosUsuario.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.UsuarioId == usuarioId, cancellationToken);
 
@@ -92,7 +109,7 @@ public sealed class PlanoBiblicoRepository : IPlanoBiblicoRepository
                 && x.Concluido
                 && x.PlanoBiblicoDia.PlanoBiblicoUsuario.UsuarioId == usuarioId
                 && x.PlanoBiblicoDia.PlanoBiblicoUsuario.Ativo
-                && x.PlanoBiblicoDia.PlanoBiblicoUsuario.Status == Domain.Enums.StatusPlanoBiblico.Ativo)
+                && x.PlanoBiblicoDia.PlanoBiblicoUsuario.Status == StatusPlanoBiblico.Ativo)
             .SelectMany(x => x.PlanoBiblicoDia.Capitulos)
             .OrderByDescending(x => x.Ordem)
             .Select(x => new { x.Ordem, x.BaseBiblicaId })

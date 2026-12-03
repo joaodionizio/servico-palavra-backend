@@ -29,12 +29,14 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(-5)]
-    public async Task Dashboard_with_an_active_plan_uses_five_read_commands_even_when_the_reading_is_overdue(int daysFromToday)
+    [InlineData(0, false)]
+    [InlineData(-5, false)]
+    [InlineData(-5, true)]
+    public async Task Dashboard_with_an_active_plan_uses_five_read_commands_even_when_overdue_or_completed(int daysFromToday, bool complete)
     {
         var (client, userId) = await RegisterUserAsync();
         var planId = Guid.NewGuid();
+        var dayId = Guid.NewGuid();
         DateOnly scheduledDate;
 
         using (var scope = _factory.Services.CreateScope())
@@ -57,7 +59,7 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
             });
             db.PlanosBiblicosDias.Add(new PlanoBiblicoDia
             {
-                Id = Guid.NewGuid(),
+                Id = dayId,
                 PlanoBiblicoUsuarioId = planId,
                 DiaNumero = 1,
                 MesNumero = 1,
@@ -65,6 +67,18 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
                 LeiturasTexto = "Evangelho de Joao 1",
                 CriadoEm = DateTime.UtcNow
             });
+            if (complete)
+            {
+                db.ProgressosLeitura.Add(new ProgressoLeitura
+                {
+                    Id = Guid.NewGuid(),
+                    UsuarioId = userId,
+                    PlanoBiblicoDiaId = dayId,
+                    Concluido = true,
+                    ConcluidoEm = DateTime.UtcNow,
+                    CriadoEm = DateTime.UtcNow
+                });
+            }
             await db.SaveChangesAsync();
         }
 
@@ -77,8 +91,19 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var data = document.RootElement.GetProperty("data");
         Assert.Equal(planId, data.GetProperty("planoBiblicoAtivo").GetProperty("id").GetGuid());
-        Assert.Equal(1, data.GetProperty("leituraHoje").GetProperty("diaNumero").GetInt32());
-        Assert.Equal(scheduledDate, data.GetProperty("leituraHoje").GetProperty("dataPrevista").Deserialize<DateOnly>());
+        var atrasos = data.GetProperty("planoBiblicoAtivo").GetProperty("calendarioAtrasos");
+        Assert.Equal(scheduledDate.AddDays(-daysFromToday), atrasos.GetProperty("hoje").Deserialize<DateOnly>());
+        Assert.Equal(daysFromToday < 0 && !complete ? 1 : 0, atrasos.GetProperty("diasEmAtraso").GetInt32());
+        var leitura = data.GetProperty("leituraHoje");
+        if (complete)
+        {
+            Assert.Equal(JsonValueKind.Null, leitura.ValueKind);
+        }
+        else
+        {
+            Assert.Equal(1, leitura.GetProperty("diaNumero").GetInt32());
+            Assert.Equal(scheduledDate, leitura.GetProperty("dataPrevista").Deserialize<DateOnly>());
+        }
     }
 
     private async Task<(HttpClient Client, Guid UserId)> RegisterUserAsync()

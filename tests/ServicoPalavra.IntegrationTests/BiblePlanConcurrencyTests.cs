@@ -130,9 +130,12 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
         Assert.True((await ReadDataAsync<PlanoBiblicoDiaResponse>(completion)).Concluido);
         var successor = await ReadDataAsync<PlanoBiblicoResponse>(change);
         var previous = await ReadScheduleAsync(user.Id, original.Id);
-        Assert.NotNull(previous.Position);
-        Assert.True(previous.Position!.Order > 0);
-        Assert.Equal(previous.Position.Order + 1, successor.OrdemInicio);
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var lastCompletedOrder = await db.PlanosBiblicosDiasCapitulos
+            .Where(chapter => chapter.PlanoBiblicoDiaId == before.Days[0].Id).MaxAsync(chapter => chapter.Ordem);
+        Assert.Equal(lastCompletedOrder + 1, successor.OrdemInicio);
+        Assert.Equal(new PosicaoBiblicaResponse(0, null), await ReadPositionAsync(user.Client));
         Assert.Equal(before.Days[0], previous.Days[0]);
         Assert.Equal(FirstInstant.UtcDateTime, Assert.Single(previous.Progress).CompletedAt);
         Assert.Equal(successor.Id, Assert.Single(await ReadPlansAsync(user.Id), plan => plan.Ativo).Id);
@@ -168,11 +171,51 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
         Assert.Equal(before.Days, previous.Days);
         Assert.Equal(before.End, previous.End);
         Assert.Equal(before.Progress, previous.Progress);
-        Assert.Equal(before.Position, previous.Position);
+        Assert.NotNull(before.Position);
+        Assert.NotNull(previous.Position);
+        Assert.Equal(0, previous.Position.Order);
+        Assert.Null(previous.Position.ChapterId);
+        Assert.Equal(new PosicaoBiblicaResponse(0, null), await ReadPositionAsync(user.Client));
         var next = await ReadScheduleAsync(user.Id, successor.Id);
         Assert.Empty(next.Progress);
         Assert.Equal(successor.DataInicio, next.Days[0].Date);
         Assert.Equal(successor.DataFimPrevista, next.End);
+    }
+
+    [PostgreSqlFact]
+    public async Task Reading_position_reports_active_maximum_even_after_a_legacy_replacement_left_a_stale_projection()
+    {
+        using var user = await RegisterAsync();
+        var plan = await SeedPlanAsync(user.Client, Today.AddDays(-5));
+        var before = await ReadScheduleAsync(user.Id, plan.Id);
+
+        using var later = await SetCompletionAsync(user.Client, before.Days[2].Id, complete: true);
+        Assert.True((await ReadDataAsync<PlanoBiblicoDiaResponse>(later)).Concluido);
+        var laterPosition = await ReadPositionAsync(user.Client);
+        Assert.True(laterPosition.UltimaOrdemConcluida > 0);
+        using var first = await SetCompletionAsync(user.Client, before.Days[0].Id, complete: true);
+        Assert.True((await ReadDataAsync<PlanoBiblicoDiaResponse>(first)).Concluido);
+        Assert.Equal(laterPosition, await ReadPositionAsync(user.Client));
+
+        using var reopen = await SetCompletionAsync(user.Client, before.Days[2].Id, complete: false);
+        Assert.False((await ReadDataAsync<PlanoBiblicoDiaResponse>(reopen)).Concluido);
+        var earlier = await ReadPositionAsync(user.Client);
+        Assert.InRange(earlier.UltimaOrdemConcluida, 1, laterPosition.UltimaOrdemConcluida - 1);
+
+        using var changed = await AlterAsync(user.Client, ModoAlteracaoPlanoBiblico.ContinuarDeOndeParei, plan.Id);
+        var successor = await ReadDataAsync<PlanoBiblicoResponse>(changed);
+        Assert.Equal(earlier.UltimaOrdemConcluida + 1, successor.OrdemInicio);
+        Assert.Equal(new PosicaoBiblicaResponse(0, null), await ReadPositionAsync(user.Client));
+
+        await using var scope = _app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var legacy = await db.PosicoesBiblicasUsuario.SingleAsync(x => x.UsuarioId == user.Id);
+        legacy.UltimaOrdemConcluida = earlier.UltimaOrdemConcluida;
+        legacy.UltimaBaseBiblicaConcluidaId = earlier.UltimaBaseBiblicaConcluidaId;
+        await db.SaveChangesAsync();
+        Assert.Equal(new PosicaoBiblicaResponse(0, null), await ReadPositionAsync(user.Client));
+        Assert.Equal(earlier.UltimaOrdemConcluida, await db.PosicoesBiblicasUsuario.AsNoTracking()
+            .Where(x => x.UsuarioId == user.Id).Select(x => x.UltimaOrdemConcluida).SingleAsync());
     }
 
     [PostgreSqlFact]
@@ -303,14 +346,19 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
         foreach (var route in new[] { "ativo", "me/ativo", plan.Id.ToString() })
         {
             using var response = await user.Client.GetAsync($"{Endpoint}/{route}");
-            Assert.Equal(plan, await ReadDataAsync<PlanoBiblicoResponse>(response));
+            var read = await ReadDataAsync<PlanoBiblicoResponse>(response);
+            Assert.Equal(plan, read with { CalendarioAtrasos = null });
+            if (route != plan.Id.ToString()) Assert.Equal(new CalendarioAtrasosResumoResponse(Today, 5), read.CalendarioAtrasos);
         }
 
         using var daysResponse = await user.Client.GetAsync($"{Endpoint}/{plan.Id}/dias");
         var days = await ReadDataAsync<PlanoBiblicoDiaResponse[]>(daysResponse);
         Assert.Equal(before.Days.Select(x => x.Date), days.Select(x => x.DataPrevista));
         using var dashboard = await user.Client.GetAsync("/api/dashboard/me");
-        Assert.Equal(before.End, (await ReadDataAsync<DashboardMeResponse>(dashboard)).PlanoBiblicoAtivo!.DataFimPrevista);
+        var dashboardData = await ReadDataAsync<DashboardMeResponse>(dashboard);
+        Assert.Equal(before.End, dashboardData.PlanoBiblicoAtivo!.DataFimPrevista);
+        Assert.Equal(new CalendarioAtrasosResumoResponse(Today, 5), dashboardData.PlanoBiblicoAtivo.CalendarioAtrasos);
+        Assert.Equal(days[0].Id, dashboardData.LeituraHoje!.DiaId);
         AssertSameSchedule(before, await ReadScheduleAsync(user.Id, plan.Id));
 
         using var summaryResponse = await user.Client.GetAsync($"{CalendarRoute(plan.Id)}/atrasos");
@@ -546,7 +594,7 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
             var response = await ReadDataAsync<DashboardMeResponse>(dashboard);
             Assert.Equal(0, response.PlanoBiblicoAtivo!.DiasConcluidos);
             Assert.Equal(before.End, response.PlanoBiblicoAtivo.DataFimPrevista);
-            Assert.Equal(before.Days[5].Date, response.LeituraHoje!.DataPrevista);
+            Assert.Equal(before.Days[0].Date, response.LeituraHoje!.DataPrevista);
         }
         finally
         {
@@ -759,6 +807,12 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
 
     private static Task<HttpResponseMessage> SetCompletionAsync(HttpClient client, Guid dayId, bool complete) =>
         client.PostAsync($"{Endpoint}/dias/{dayId}/{(complete ? "concluir" : "desmarcar")}", null);
+
+    private static async Task<PosicaoBiblicaResponse> ReadPositionAsync(HttpClient client)
+    {
+        using var response = await client.GetAsync($"{Endpoint}/progresso/posicao-atual");
+        return await ReadDataAsync<PosicaoBiblicaResponse>(response);
+    }
 
     private static async Task<T> ReadDataAsync<T>(HttpResponseMessage response)
     {

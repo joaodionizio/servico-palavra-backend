@@ -195,6 +195,31 @@ public sealed class BiblePlanGenerationTests : IDisposable
     }
 
     [Fact]
+    public async Task Text_only_legacy_psalm_remains_in_history_and_is_not_inferred_as_completed()
+    {
+        await using var db = await CreateDbWithRealBaseAsync();
+        var userId = await SeedUserAsync(db);
+        var service = CreateService(db, new CalendarTestTimeProvider(new DateTimeOffset(CreatedAt)));
+        var original = await service.CriarAsync(userId, new("Plano textual legado", 0, 1));
+        var first = await db.PlanosBiblicosDias.SingleAsync(x => x.PlanoBiblicoUsuarioId == original.Id && x.DiaNumero == 1);
+        Assert.Equal(1, first.SalmoNumero);
+        Assert.EndsWith("Salmos 1", first.LeiturasTexto);
+        first.SalmoNumero = null;
+        await db.SaveChangesAsync();
+        await service.ConcluirDiaAsync(userId, first.Id);
+
+        var successor = await service.AlterarAsync(userId, new(0, 2, ModoAlteracaoPlanoBiblico.ContinuarDeOndeParei, original.Id));
+
+        Assert.True(successor.OrdemInicio > original.OrdemInicio);
+        Assert.Equal(1, (await ReadDaysAsync(db, successor.Id))[0].SalmoNumero);
+        var historical = Assert.Single(await service.ListDiasAsync(userId, original.Id), x => x.Concluido);
+        Assert.Equal(first.Id, historical.Id);
+        Assert.Equal(first.DataPrevista, historical.DataPrevista);
+        Assert.EndsWith("Salmos 1", historical.LeiturasTexto);
+        Assert.Null(historical.SalmoNumero);
+    }
+
+    [Fact]
     public async Task GenerateAsync_with_real_base_uses_pastoral_sequence_and_preserves_reading_weight()
     {
         await using var db = await CreateDbWithRealBaseAsync();
