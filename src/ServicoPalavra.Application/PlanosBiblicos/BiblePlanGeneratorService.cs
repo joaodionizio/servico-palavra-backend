@@ -23,7 +23,7 @@ public sealed class BiblePlanGeneratorService : IBiblePlanGeneratorService
         int duracaoMeses,
         DateOnly dataInicio,
         ModoCriacaoPlanoBiblico modo,
-        int ordemInicio,
+        PlanoBiblicoConclusoes conclusoes,
         Guid? planoOrigemId,
         DateTime criadoEmUtc,
         CancellationToken cancellationToken = default)
@@ -36,7 +36,7 @@ public sealed class BiblePlanGeneratorService : IBiblePlanGeneratorService
         }
 
         var sequence = BuildPastoralSequence(baseBiblica)
-            .Where(x => x.Ordem >= ordemInicio)
+            .Where(x => !conclusoes.Capitulos.Contains(new OcorrenciaPastoral(x.Ordem, x.Chapter.Id)))
             .ToList();
         if (sequence.Count == 0)
         {
@@ -44,7 +44,7 @@ public sealed class BiblePlanGeneratorService : IBiblePlanGeneratorService
         }
 
         var psalms = baseBiblica
-            .Where(x => x.Livro == PsalmsBookName)
+            .Where(x => x.Livro == PsalmsBookName && !conclusoes.Salmos.Contains(x.Capitulo))
             .OrderBy(x => x.Capitulo)
             .ToList();
 
@@ -90,6 +90,7 @@ public sealed class BiblePlanGeneratorService : IBiblePlanGeneratorService
                 MesNumero = (i / DaysPerMonth) + 1,
                 DataPrevista = dataInicio.AddDays(i),
                 LeiturasTexto = leiturasTexto,
+                SalmoNumero = day.Psalm?.Capitulo,
                 CriadoEm = criadoEmUtc
             };
 

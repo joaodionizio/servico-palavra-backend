@@ -77,7 +77,9 @@ public sealed class PlanoBiblicoRepository : IPlanoBiblicoRepository
             x.SalmoNumero,
             _db.ProgressosLeitura.Any(p => p.UsuarioId == usuarioId && p.PlanoBiblicoDiaId == x.Id && p.Concluido)))
         .FirstOrDefaultAsync(cancellationToken);
-    public Task<PlanoBiblicoDia?> GetDiaAsync(Guid diaId, Guid usuarioId, CancellationToken cancellationToken = default) => _db.PlanosBiblicosDias.AsNoTracking().FirstOrDefaultAsync(x => x.Id == diaId && x.PlanoBiblicoUsuario.UsuarioId == usuarioId, cancellationToken);
+    public Task<PlanoBiblicoDia?> GetDiaAsync(Guid diaId, Guid usuarioId, CancellationToken cancellationToken = default) =>
+        _db.PlanosBiblicosDias.AsNoTracking().Include(x => x.PlanoBiblicoUsuario)
+            .FirstOrDefaultAsync(x => x.Id == diaId && x.PlanoBiblicoUsuario.UsuarioId == usuarioId, cancellationToken);
     public Task<PosicaoBiblicaUsuario?> GetPosicaoAsync(Guid usuarioId, CancellationToken cancellationToken = default) => _db.PosicoesBiblicasUsuario.FirstOrDefaultAsync(x => x.UsuarioId == usuarioId, cancellationToken);
     public async Task<(int Ordem, Guid? BaseBiblicaId)> GetUltimaPosicaoConcluidaAsync(Guid usuarioId, CancellationToken cancellationToken = default)
     {
@@ -95,6 +97,34 @@ public sealed class PlanoBiblicoRepository : IPlanoBiblicoRepository
 
         return ultimo is null ? (0, null) : (ultimo.Ordem, ultimo.BaseBiblicaId);
     }
+
+    public async Task<PlanoBiblicoConclusoes> GetConclusoesAsync(
+        Guid usuarioId, IReadOnlyList<Guid> planoIds, CancellationToken cancellationToken = default)
+    {
+        var progresso = _db.ProgressosLeitura.AsNoTracking()
+            .Where(x => x.UsuarioId == usuarioId && (x.Concluido || x.AtualizadoEm.HasValue) &&
+                planoIds.Contains(x.PlanoBiblicoDia.PlanoBiblicoUsuarioId) &&
+                x.PlanoBiblicoDia.PlanoBiblicoUsuario.UsuarioId == usuarioId);
+        var capitulos = await progresso.SelectMany(x => x.PlanoBiblicoDia.Capitulos,
+            (registro, capitulo) => new
+            {
+                registro.PlanoBiblicoDia.PlanoBiblicoUsuarioId, registro.Concluido, capitulo.Ordem, capitulo.BaseBiblicaId
+            }).Distinct().ToListAsync(cancellationToken);
+        var salmos = await progresso.Where(x => x.PlanoBiblicoDia.SalmoNumero.HasValue)
+            .Select(x => new { x.PlanoBiblicoDia.PlanoBiblicoUsuarioId, x.Concluido, Numero = x.PlanoBiblicoDia.SalmoNumero!.Value })
+            .Distinct().ToListAsync(cancellationToken);
+
+        var ordemPlanos = planoIds.Select((id, index) => (id, index)).ToDictionary(x => x.id, x => x.index);
+        return new PlanoBiblicoConclusoes(
+            SelecionarConclusoes(capitulos.Select(x => (x.PlanoBiblicoUsuarioId, x.Concluido,
+                new OcorrenciaPastoral(x.Ordem, x.BaseBiblicaId))), ordemPlanos),
+            SelecionarConclusoes(salmos.Select(x => (x.PlanoBiblicoUsuarioId, x.Concluido, x.Numero)), ordemPlanos));
+    }
+
+    private static HashSet<T> SelecionarConclusoes<T>(
+        IEnumerable<(Guid PlanoId, bool Concluido, T Leitura)> registros, IReadOnlyDictionary<Guid, int> ordemPlanos) =>
+        registros.OrderBy(x => ordemPlanos[x.PlanoId]).DistinctBy(x => x.Leitura)
+            .Where(x => x.Concluido).Select(x => x.Leitura).ToHashSet();
     public async Task<IReadOnlyList<BaseBiblica>> ListBaseAsync(int ordemInicio, CancellationToken cancellationToken = default) => await _db.BaseBiblica.AsNoTracking().Where(x => x.Ativo && x.Ordem >= ordemInicio).OrderBy(x => x.Ordem).ToListAsync(cancellationToken);
     public async Task<IReadOnlyList<BaseBiblica>> ListBaseAtivaAsync(CancellationToken cancellationToken = default) => await _db.BaseBiblica.Where(x => x.Ativo).OrderBy(x => x.Ordem).ToListAsync(cancellationToken);
     public async Task<IReadOnlyList<PlanoBiblicoUsuario>> ListHistoricoAsync(Guid usuarioId, CancellationToken cancellationToken = default) => await _db.PlanosBiblicosUsuario.AsNoTracking().Where(x => x.UsuarioId == usuarioId).OrderByDescending(x => x.CriadoEm).ToListAsync(cancellationToken);

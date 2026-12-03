@@ -59,7 +59,7 @@ public sealed class PlanoBiblicoService : IPlanoBiblicoService
 
             var plano = await _generator.GenerateAsync(
                 usuarioId, request.Nome, request.DuracaoAnos, request.DuracaoMeses, request.DataInicio ?? instant.Today,
-                ModoCriacaoPlanoBiblico.NovoDoInicio, 1, null, instant.UtcNow.UtcDateTime, cancellationToken);
+                ModoCriacaoPlanoBiblico.NovoDoInicio, PlanoBiblicoConclusoes.Empty, null, instant.UtcNow.UtcDateTime, cancellationToken);
             _planos.Add(plano);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             return ToResponse(plano);
@@ -73,13 +73,19 @@ public sealed class PlanoBiblicoService : IPlanoBiblicoService
         {
             var planoAtual = await _planos.GetAtivoAsync(usuarioId, cancellationToken)
                 ?? throw new AppException("Plano biblico ativo nao encontrado.", 404);
-            var posicao = await _planos.GetPosicaoAsync(usuarioId, cancellationToken);
+            if (request.PlanoAtivoId is { } esperado && esperado != planoAtual.Id)
+            {
+                throw new AppException("O plano biblico ativo foi alterado. Recarregue o plano antes de continuar.", 409);
+            }
+
             var continuar = request.Modo == ModoAlteracaoPlanoBiblico.ContinuarDeOndeParei;
-            var ordemInicio = continuar ? (posicao?.UltimaOrdemConcluida ?? 0) + 1 : 1;
+            var conclusoes = continuar
+                ? await GetConclusoesDoCicloAsync(planoAtual, cancellationToken)
+                : PlanoBiblicoConclusoes.Empty;
             var modo = continuar ? ModoCriacaoPlanoBiblico.Continuacao : ModoCriacaoPlanoBiblico.Reinicio;
             var novoPlano = await _generator.GenerateAsync(
                 usuarioId, planoAtual.Nome, request.DuracaoAnos, request.DuracaoMeses, instant.Today,
-                modo, ordemInicio, planoAtual.Id, instant.UtcNow.UtcDateTime, cancellationToken);
+                modo, conclusoes, planoAtual.Id, instant.UtcNow.UtcDateTime, cancellationToken);
 
             planoAtual.Ativo = false;
             planoAtual.Status = StatusPlanoBiblico.Substituido;
@@ -90,6 +96,28 @@ public sealed class PlanoBiblicoService : IPlanoBiblicoService
             return ToResponse(novoPlano);
         }, cancellationToken);
     }
+
+    private async Task<PlanoBiblicoConclusoes> GetConclusoesDoCicloAsync(PlanoBiblicoUsuario plano, CancellationToken cancellationToken)
+    {
+        var planoIds = new List<Guid> { plano.Id };
+        if (ContinuaCicloAnterior(plano) && plano.PlanoOrigemId.HasValue)
+        {
+            var historico = await _planos.ListHistoricoAsync(plano.UsuarioId, cancellationToken);
+            var porId = historico.ToDictionary(x => x.Id);
+            porId.Remove(plano.Id);
+            while (ContinuaCicloAnterior(plano) && plano.PlanoOrigemId is { } origemId &&
+                porId.Remove(origemId, out var origem))
+            {
+                planoIds.Add(origemId);
+                plano = origem;
+            }
+        }
+
+        return await _planos.GetConclusoesAsync(plano.UsuarioId, planoIds, cancellationToken);
+    }
+
+    private static bool ContinuaCicloAnterior(PlanoBiblicoUsuario plano) =>
+        plano.ModoCriacao is ModoCriacaoPlanoBiblico.Continuacao or ModoCriacaoPlanoBiblico.AjusteDeDuracao;
 
     public Task<PlanoBiblicoResponse> GetAsync(Guid usuarioId, Guid planoId, CancellationToken cancellationToken = default)
     {
@@ -136,6 +164,11 @@ public sealed class PlanoBiblicoService : IPlanoBiblicoService
         {
             var dia = await _planos.GetDiaAsync(diaId, usuarioId, cancellationToken)
                 ?? throw new AppException("Dia do plano nao encontrado.", 404);
+            if (!dia.PlanoBiblicoUsuario.Ativo || dia.PlanoBiblicoUsuario.Status != StatusPlanoBiblico.Ativo)
+            {
+                throw new AppException("O plano biblico permite apenas consulta historica.", 409);
+            }
+
             var progresso = await _planos.GetProgressoLeituraAsync(usuarioId, dia.Id, cancellationToken);
 
             if ((progresso?.Concluido ?? false) != concluido)

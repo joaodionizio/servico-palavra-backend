@@ -135,9 +135,14 @@ Alteracao de plano:
 {
   "duracaoAnos": 0,
   "duracaoMeses": 6,
-  "modo": "ContinuarDeOndeParei"
+  "modo": "ContinuarDeOndeParei",
+  "planoAtivoId": "a355a1a7-1412-49b3-89b0-cec559a17655"
 }
 ```
+
+`planoAtivoId` é opcional. Quando informado, deve corresponder ao plano ativo do usuário. Se o plano ativo mudou, a API responde `409` sem criar outro sucessor. O cliente deve recarregar o ativo antes de oferecer uma nova alteração.
+
+O histórico e os dias dos planos substituídos estão disponíveis para consulta. Concluir ou desmarcar em plano não ativo responde `409`. Continuar com a sequência pastoral esgotada responde `422` e preserva o plano ativo.
 
 Detalhes de BaseBiblica, sequencia pastoral, importacao e peso de leitura estao em `BIBLE_PLAN.md`.
 

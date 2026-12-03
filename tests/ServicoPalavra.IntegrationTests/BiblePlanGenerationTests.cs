@@ -86,6 +86,115 @@ public sealed class BiblePlanGenerationTests : IDisposable
     }
 
     [Fact]
+    public async Task Continuation_starts_at_first_gap_and_preserves_order_and_history_across_duration_change()
+    {
+        await using var db = await CreateDbWithRealBaseAsync();
+        var userId = await SeedUserAsync(db);
+        var service = CreateService(db, new CalendarTestTimeProvider(new DateTimeOffset(CreatedAt)));
+        var original = await service.CriarAsync(userId, new("Plano original", 0, 1));
+        var days = await ReadDaysAsync(db, original.Id);
+        await service.ConcluirDiaAsync(userId, days[2].Id);
+        await service.ConcluirDiaAsync(userId, days[0].Id);
+        var originalCompletions = await db.ProgressosLeitura.AsNoTracking().OrderBy(x => x.Id)
+            .Select(x => new { x.Id, x.PlanoBiblicoDiaId, x.Concluido, x.ConcluidoEm }).ToListAsync();
+
+        var next = await service.AlterarAsync(userId, new(0, 2, ModoAlteracaoPlanoBiblico.ContinuarDeOndeParei, original.Id));
+        var expected = Occurrences(days.Where((_, index) => index is not (0 or 2)));
+        var nextDays = await ReadDaysAsync(db, next.Id);
+
+        Assert.Equal(60, next.DuracaoDias);
+        Assert.Equal(days[1].Capitulos.Min(x => x.Ordem), next.OrdemInicio);
+        Assert.True(next.OrdemInicio < days[2].Capitulos.Max(x => x.Ordem));
+        Assert.Equal(expected, Occurrences(nextDays));
+        Assert.Equal(2, nextDays[0].SalmoNumero);
+        Assert.DoesNotContain(nextDays, day => day.SalmoNumero is 1 or 3);
+        Assert.Equal(originalCompletions, await db.ProgressosLeitura.AsNoTracking().OrderBy(x => x.Id)
+            .Select(x => new { x.Id, x.PlanoBiblicoDiaId, x.Concluido, x.ConcluidoEm }).ToListAsync());
+        Assert.Equal(StatusPlanoBiblico.Substituido, (await db.PlanosBiblicosUsuario.FindAsync(original.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task Chained_continuations_reopen_unmarked_gap_and_restart_begins_a_new_cycle()
+    {
+        await using var db = await CreateDbWithRealBaseAsync();
+        var userId = await SeedUserAsync(db);
+        var service = CreateService(db, new CalendarTestTimeProvider(new DateTimeOffset(CreatedAt)));
+        var original = await service.CriarAsync(userId, new("Plano encadeado", 0, 1));
+        var originalDays = await ReadDaysAsync(db, original.Id);
+        await service.ConcluirDiaAsync(userId, originalDays[0].Id);
+        var firstSuccessor = await service.AlterarAsync(userId, new(0, 2, ModoAlteracaoPlanoBiblico.ContinuarDeOndeParei));
+        var firstDays = await ReadDaysAsync(db, firstSuccessor.Id);
+        await service.ConcluirDiaAsync(userId, firstDays[0].Id);
+        await service.ConcluirDiaAsync(userId, firstDays[1].Id);
+        await service.DesmarcarDiaAsync(userId, firstDays[0].Id);
+
+        var secondSuccessor = await service.AlterarAsync(userId, new(0, 3, ModoAlteracaoPlanoBiblico.ContinuarDeOndeParei));
+        var secondDays = await ReadDaysAsync(db, secondSuccessor.Id);
+        var excluded = Occurrences([originalDays[0], firstDays[1]]).ToHashSet();
+        Assert.Equal(firstDays[0].Capitulos.Min(chapter => chapter.Ordem), secondSuccessor.OrdemInicio);
+        Assert.Equal(Occurrences(originalDays).Where(x => !excluded.Contains(x)), Occurrences(secondDays));
+
+        var restart = await service.AlterarAsync(userId, new(0, 1, ModoAlteracaoPlanoBiblico.RecomecarDoInicio));
+        var afterRestart = await service.AlterarAsync(userId, new(0, 1, ModoAlteracaoPlanoBiblico.ContinuarDeOndeParei));
+        Assert.Equal(1, restart.OrdemInicio);
+        Assert.Equal(1, afterRestart.OrdemInicio);
+        Assert.Equal(Occurrences(originalDays), Occurrences(await ReadDaysAsync(db, afterRestart.Id)));
+        Assert.Equal(1, (await ReadDaysAsync(db, afterRestart.Id))[0].SalmoNumero);
+    }
+
+    [Fact]
+    public async Task Generation_matches_pastoral_occurrences_without_collapsing_intentional_chapter_repetitions()
+    {
+        await using var db = await CreateDbWithRealBaseAsync();
+        var generator = CreateGenerator(db);
+        var start = DateOnly.FromDateTime(CreatedAt);
+        var original = await generator.GenerateAsync(Guid.NewGuid(), "Original", 0, 1, start,
+            ModoCriacaoPlanoBiblico.NovoDoInicio, PlanoBiblicoConclusoes.Empty, null, CreatedAt);
+        var originalChapters = Occurrences(original.Dias);
+        var completed = new HashSet<OcorrenciaPastoral> { originalChapters[0], new(2, Guid.NewGuid()) };
+
+        var next = await generator.GenerateAsync(Guid.NewGuid(), "Continuar", 0, 1, start,
+            ModoCriacaoPlanoBiblico.Continuacao, PlanoBiblicoConclusoes.Empty with { Capitulos = completed }, original.Id, CreatedAt);
+
+        Assert.Equal(2, next.OrdemInicio);
+        Assert.Equal(originalChapters.Skip(1), Occurrences(next.Dias));
+        Assert.Contains(Occurrences(next.Dias), chapter => chapter.BaseBiblicaId == originalChapters[0].BaseBiblicaId);
+    }
+
+    [Fact]
+    public async Task Unmarking_a_repeated_occurrence_in_a_legacy_successor_wins_over_its_ancestor()
+    {
+        await using var db = await CreateDbWithRealBaseAsync();
+        var userId = await SeedUserAsync(db);
+        var service = CreateService(db, new CalendarTestTimeProvider(new DateTimeOffset(CreatedAt)));
+        var original = await service.CriarAsync(userId, new("Original", 0, 1));
+        var originalFirst = (await ReadDaysAsync(db, original.Id))[0];
+        await service.ConcluirDiaAsync(userId, originalFirst.Id);
+        var completedAt = await db.ProgressosLeitura.Where(x => x.PlanoBiblicoDiaId == originalFirst.Id)
+            .Select(x => x.ConcluidoEm).SingleAsync();
+
+        var legacy = await CreateGenerator(db).GenerateAsync(userId, "Sucessor legado", 0, 1,
+            DateOnly.FromDateTime(CreatedAt), ModoCriacaoPlanoBiblico.Continuacao,
+            PlanoBiblicoConclusoes.Empty, original.Id, CreatedAt);
+        var persistedOriginal = (await db.PlanosBiblicosUsuario.FindAsync(original.Id))!;
+        persistedOriginal.Ativo = false;
+        persistedOriginal.Status = StatusPlanoBiblico.Substituido;
+        db.PlanosBiblicosUsuario.Add(legacy);
+        await db.SaveChangesAsync();
+
+        var legacyFirst = (await ReadDaysAsync(db, legacy.Id))[0];
+        await service.ConcluirDiaAsync(userId, legacyFirst.Id);
+        await service.DesmarcarDiaAsync(userId, legacyFirst.Id);
+        var next = await service.AlterarAsync(userId, new(0, 1, ModoAlteracaoPlanoBiblico.ContinuarDeOndeParei));
+
+        Assert.Equal(1, next.OrdemInicio);
+        Assert.Equal(1, (await ReadDaysAsync(db, next.Id))[0].SalmoNumero);
+        var historical = await db.ProgressosLeitura.AsNoTracking().SingleAsync(x => x.PlanoBiblicoDiaId == originalFirst.Id);
+        Assert.True(historical.Concluido);
+        Assert.Equal(completedAt, historical.ConcluidoEm);
+    }
+
+    [Fact]
     public async Task GenerateAsync_with_real_base_uses_pastoral_sequence_and_preserves_reading_weight()
     {
         await using var db = await CreateDbWithRealBaseAsync();
@@ -98,7 +207,7 @@ public sealed class BiblePlanGenerationTests : IDisposable
             duracaoMeses: 6,
             DateOnly.FromDateTime(CreatedAt),
             ModoCriacaoPlanoBiblico.NovoDoInicio,
-            ordemInicio: 1,
+            conclusoes: PlanoBiblicoConclusoes.Empty,
             planoOrigemId: null,
             criadoEmUtc: CreatedAt);
 
@@ -131,7 +240,7 @@ public sealed class BiblePlanGenerationTests : IDisposable
             duracaoMeses: 6,
             DateOnly.FromDateTime(CreatedAt),
             ModoCriacaoPlanoBiblico.NovoDoInicio,
-            ordemInicio: 1,
+            conclusoes: PlanoBiblicoConclusoes.Empty,
             planoOrigemId: null,
             criadoEmUtc: CreatedAt);
 
@@ -156,7 +265,7 @@ public sealed class BiblePlanGenerationTests : IDisposable
             duracaoMeses: 6,
             DateOnly.FromDateTime(CreatedAt),
             ModoCriacaoPlanoBiblico.NovoDoInicio,
-            ordemInicio: 1,
+            conclusoes: PlanoBiblicoConclusoes.Empty,
             planoOrigemId: null,
             criadoEmUtc: CreatedAt);
 
@@ -181,7 +290,7 @@ public sealed class BiblePlanGenerationTests : IDisposable
             duracaoMeses: 6,
             DateOnly.FromDateTime(CreatedAt),
             ModoCriacaoPlanoBiblico.NovoDoInicio,
-            ordemInicio: 1,
+            conclusoes: PlanoBiblicoConclusoes.Empty,
             planoOrigemId: null,
             criadoEmUtc: CreatedAt);
 
@@ -210,7 +319,7 @@ public sealed class BiblePlanGenerationTests : IDisposable
             duracaoMeses: 6,
             DateOnly.FromDateTime(CreatedAt),
             ModoCriacaoPlanoBiblico.NovoDoInicio,
-            ordemInicio: 1,
+            conclusoes: PlanoBiblicoConclusoes.Empty,
             planoOrigemId: null,
             criadoEmUtc: CreatedAt);
 
@@ -236,7 +345,7 @@ public sealed class BiblePlanGenerationTests : IDisposable
             months,
             DateOnly.FromDateTime(CreatedAt),
             ModoCriacaoPlanoBiblico.NovoDoInicio,
-            ordemInicio: 1,
+            conclusoes: PlanoBiblicoConclusoes.Empty,
             planoOrigemId: null,
             criadoEmUtc: CreatedAt);
 
@@ -250,6 +359,12 @@ public sealed class BiblePlanGenerationTests : IDisposable
         await using var db = await CreateDbWithRealBaseAsync();
         var generator = CreateGenerator(db);
 
+        var original = await generator.GenerateAsync(Guid.NewGuid(), "Original", 0, 1,
+            DateOnly.FromDateTime(CreatedAt), ModoCriacaoPlanoBiblico.NovoDoInicio,
+            PlanoBiblicoConclusoes.Empty, null, CreatedAt);
+        var completed = original.Dias.SelectMany(dia => dia.Capitulos).Where(chapter => chapter.Ordem <= 10)
+            .Select(chapter => new OcorrenciaPastoral(chapter.Ordem, chapter.BaseBiblicaId)).ToHashSet();
+
         var plan = await generator.GenerateAsync(
             Guid.NewGuid(),
             "Continuar",
@@ -257,7 +372,7 @@ public sealed class BiblePlanGenerationTests : IDisposable
             1,
             DateOnly.FromDateTime(CreatedAt),
             ModoCriacaoPlanoBiblico.Continuacao,
-            ordemInicio: 11,
+            conclusoes: PlanoBiblicoConclusoes.Empty with { Capitulos = completed },
             planoOrigemId: Guid.NewGuid(),
             criadoEmUtc: CreatedAt);
 
@@ -281,7 +396,7 @@ public sealed class BiblePlanGenerationTests : IDisposable
             1,
             DateOnly.FromDateTime(CreatedAt),
             ModoCriacaoPlanoBiblico.Reinicio,
-            ordemInicio: 1,
+            conclusoes: PlanoBiblicoConclusoes.Empty,
             planoOrigemId: Guid.NewGuid(),
             criadoEmUtc: CreatedAt);
 
@@ -303,7 +418,7 @@ public sealed class BiblePlanGenerationTests : IDisposable
             1,
             DateOnly.FromDateTime(CreatedAt),
             ModoCriacaoPlanoBiblico.NovoDoInicio,
-            ordemInicio: 1,
+            conclusoes: PlanoBiblicoConclusoes.Empty,
             planoOrigemId: null,
             criadoEmUtc: CreatedAt));
 
@@ -337,6 +452,14 @@ public sealed class BiblePlanGenerationTests : IDisposable
 
     private static BiblePlanGeneratorService CreateGenerator(AppDbContext db) =>
         new(new PlanoBiblicoRepository(db));
+
+    private static Task<List<PlanoBiblicoDia>> ReadDaysAsync(AppDbContext db, Guid planId) =>
+        db.PlanosBiblicosDias.AsNoTracking().Where(day => day.PlanoBiblicoUsuarioId == planId)
+            .Include(day => day.Capitulos).OrderBy(day => day.DiaNumero).ToListAsync();
+
+    private static OcorrenciaPastoral[] Occurrences(IEnumerable<PlanoBiblicoDia> days) =>
+        days.SelectMany(day => day.Capitulos).OrderBy(chapter => chapter.Ordem)
+            .Select(chapter => new OcorrenciaPastoral(chapter.Ordem, chapter.BaseBiblicaId)).ToArray();
 
     private static PlanoBiblicoService CreateService(AppDbContext db, TimeProvider time, string? timeZone = null)
     {

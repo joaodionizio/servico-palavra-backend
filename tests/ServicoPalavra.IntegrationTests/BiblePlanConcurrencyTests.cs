@@ -69,7 +69,7 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
     }
 
     [PostgreSqlFact]
-    public async Task Concurrent_changes_create_sequential_successors_with_one_active_plan()
+    public async Task Concurrent_changes_from_older_clients_create_sequential_successors_with_one_active_plan()
     {
         using var user = await RegisterAsync();
         var original = await SeedPlanAsync(user.Client, Today);
@@ -90,6 +90,28 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
         Assert.Equal(firstSuccessor.Id, history[lastSuccessor.Id].PlanoOrigemId);
         Assert.Equal(lastSuccessor.Id, Assert.Single(history.Values, plan => plan.Ativo).Id);
         Assert.Equal(StatusPlanoBiblico.Ativo, history[lastSuccessor.Id].Status);
+    }
+
+    [PostgreSqlFact]
+    public async Task Concurrent_changes_with_same_expected_plan_create_one_successor_and_return_conflict()
+    {
+        using var user = await RegisterAsync();
+        var original = await SeedPlanAsync(user.Client, Today);
+        using var second = await LoginAsync(user.Email);
+        var (firstResponse, secondResponse) = await RunInOrderAsync(
+            () => AlterAsync(user.Client, ModoAlteracaoPlanoBiblico.ContinuarDeOndeParei, original.Id),
+            () => AlterAsync(second, ModoAlteracaoPlanoBiblico.ContinuarDeOndeParei, original.Id));
+        using var first = firstResponse;
+        using var conflict = secondResponse;
+
+        var successor = await ReadDataAsync<PlanoBiblicoResponse>(first);
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        using var retry = await AlterAsync(second, ModoAlteracaoPlanoBiblico.ContinuarDeOndeParei, original.Id);
+        Assert.Equal(HttpStatusCode.Conflict, retry.StatusCode);
+        var history = await ReadPlansAsync(user.Id);
+        Assert.Equal(2, history.Count);
+        Assert.Equal(successor.Id, Assert.Single(history, plan => plan.Ativo).Id);
+        Assert.Equal(original.Id, Assert.Single(history, plan => plan.Id == successor.Id).PlanoOrigemId);
     }
 
     [PostgreSqlFact]
@@ -117,28 +139,66 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
     }
 
     [PostgreSqlFact]
-    public async Task Completion_after_replacement_preserves_dates_of_inactive_history()
+    public async Task Replacement_blocks_progress_mutations_and_preserves_historical_reads()
     {
         using var user = await RegisterAsync();
         var original = await SeedPlanAsync(user.Client, Today.AddDays(-4));
+        var initial = await ReadScheduleAsync(user.Id, original.Id);
+        using var completed = await SetCompletionAsync(user.Client, initial.Days[0].Id, complete: true);
+        Assert.True((await ReadDataAsync<PlanoBiblicoDiaResponse>(completed)).Concluido);
         var before = await ReadScheduleAsync(user.Id, original.Id);
         using var second = await LoginAsync(user.Email);
         var (firstResponse, secondResponse) = await RunInOrderAsync(
             () => AlterAsync(user.Client, ModoAlteracaoPlanoBiblico.RecomecarDoInicio),
-            () => SetCompletionAsync(second, before.Days[0].Id, complete: true));
+            () => SetCompletionAsync(second, before.Days[1].Id, complete: true));
         using var change = firstResponse;
         using var completion = secondResponse;
 
         var successor = await ReadDataAsync<PlanoBiblicoResponse>(change);
-        Assert.True((await ReadDataAsync<PlanoBiblicoDiaResponse>(completion)).Concluido);
+        Assert.Equal(HttpStatusCode.Conflict, completion.StatusCode);
+        using var reopen = await SetCompletionAsync(second, before.Days[0].Id, complete: false);
+        Assert.Equal(HttpStatusCode.Conflict, reopen.StatusCode);
+        using var detail = await user.Client.GetAsync($"{Endpoint}/{original.Id}");
+        Assert.Equal("Substituido", (await ReadDataAsync<PlanoBiblicoResponse>(detail)).Status);
+        using var days = await user.Client.GetAsync($"{Endpoint}/{original.Id}/dias");
+        var historicalDays = await ReadDataAsync<PlanoBiblicoDiaResponse[]>(days);
+        Assert.True(historicalDays[0].Concluido);
+        Assert.False(historicalDays[1].Concluido);
         var previous = await ReadScheduleAsync(user.Id, original.Id);
         Assert.Equal(before.Days, previous.Days);
         Assert.Equal(before.End, previous.End);
-        Assert.Equal(FirstInstant.UtcDateTime, Assert.Single(previous.Progress).CompletedAt);
+        Assert.Equal(before.Progress, previous.Progress);
+        Assert.Equal(before.Position, previous.Position);
         var next = await ReadScheduleAsync(user.Id, successor.Id);
         Assert.Empty(next.Progress);
         Assert.Equal(successor.DataInicio, next.Days[0].Date);
         Assert.Equal(successor.DataFimPrevista, next.End);
+    }
+
+    [PostgreSqlFact]
+    public async Task Failure_after_replacement_save_rolls_back_plan_and_historical_progress()
+    {
+        using var user = await RegisterAsync();
+        var original = await SeedPlanAsync(user.Client, Today);
+        var before = await ReadScheduleAsync(user.Id, original.Id);
+        using var complete = await SetCompletionAsync(user.Client, before.Days[0].Id, complete: true);
+        Assert.True((await ReadDataAsync<PlanoBiblicoDiaResponse>(complete)).Concluido);
+        before = await ReadScheduleAsync(user.Id, original.Id);
+
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            _failure.Arm(1);
+            var service = scope.ServiceProvider.GetRequiredService<IPlanoBiblicoService>();
+            var request = new AlterarPlanoBiblicoRequest(0, 2, ModoAlteracaoPlanoBiblico.ContinuarDeOndeParei, original.Id);
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => service.AlterarAsync(user.Id, request));
+            Assert.Equal(SaveFailure.Message, failure.Message);
+        }
+
+        var persisted = Assert.Single(await ReadPlansAsync(user.Id));
+        Assert.Equal(original.Id, persisted.Id);
+        Assert.True(persisted.Ativo);
+        Assert.Equal(StatusPlanoBiblico.Ativo, persisted.Status);
+        AssertSameSchedule(before, await ReadScheduleAsync(user.Id, original.Id));
     }
 
     [PostgreSqlFact]
@@ -435,8 +495,10 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
     private static Task<HttpResponseMessage> CreateAsync(HttpClient client, DateOnly start) =>
         client.PostAsJsonAsync(Endpoint, new CriarPlanoBiblicoRequest("Plano concorrente", 0, 1, start));
 
-    private static Task<HttpResponseMessage> AlterAsync(HttpClient client, ModoAlteracaoPlanoBiblico mode) =>
-        client.PostAsJsonAsync($"{Endpoint}/alterar", new AlterarPlanoBiblicoRequest(0, 1, mode));
+    private static Task<HttpResponseMessage> AlterAsync(HttpClient client, ModoAlteracaoPlanoBiblico mode, Guid? expectedPlan = null) =>
+        expectedPlan.HasValue
+            ? client.PostAsJsonAsync($"{Endpoint}/alterar", new AlterarPlanoBiblicoRequest(0, 1, mode, expectedPlan))
+            : client.PostAsJsonAsync($"{Endpoint}/alterar", new { duracaoAnos = 0, duracaoMeses = 1, modo = mode });
 
     private static Task<HttpResponseMessage> SetCompletionAsync(HttpClient client, Guid dayId, bool complete) =>
         client.PostAsync($"{Endpoint}/dias/{dayId}/{(complete ? "concluir" : "desmarcar")}", null);
