@@ -20,6 +20,7 @@ public sealed class RateLimitingTests : IDisposable
     private const string Proxy = "198.51.100.10";
     private const string CreatePlan = "/api/planos-biblicos";
     private const string ChangePlan = "/api/planos-biblicos/alterar";
+    private const string AdjustCalendar = "/api/planos-biblicos/a355a1a7-1412-49b3-89b0-cec559a17655/calendario/reajustes";
     private readonly SecurityWebApplicationFactory _factory = new();
 
     [Theory]
@@ -62,6 +63,7 @@ public sealed class RateLimitingTests : IDisposable
     [Theory]
     [InlineData(CreatePlan, HttpStatusCode.BadRequest)]
     [InlineData(ChangePlan, HttpStatusCode.NotFound)]
+    [InlineData(AdjustCalendar, HttpStatusCode.BadRequest)]
     public async Task Sensitive_routes_share_three_requests_per_authenticated_user(string route, HttpStatusCode normalStatus)
     {
         using var host = CreateHost();

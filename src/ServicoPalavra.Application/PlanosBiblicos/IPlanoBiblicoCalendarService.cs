@@ -1,10 +1,8 @@
-using ServicoPalavra.Application.Abstractions;
-
 namespace ServicoPalavra.Application.PlanosBiblicos;
 
 public interface IPlanoBiblicoCalendarService
 {
-    Task<bool> RealignForReadAsync(Guid usuarioId, Guid planoId, CalendarInstant instant, CancellationToken cancellationToken = default);
-    Task<bool> RealignAfterCompletionAsync(Guid usuarioId, Guid planoId, CalendarInstant instant, CancellationToken cancellationToken = default);
-    Task<bool> RealignAfterReopenAsync(Guid usuarioId, Guid planoId, CalendarInstant instant, CancellationToken cancellationToken = default);
+    Task<CalendarioSituacaoResponse> GetSituacaoAsync(Guid usuarioId, Guid planoId, CancellationToken cancellationToken = default);
+    Task<CalendarioSimulacaoResponse> SimularAsync(Guid usuarioId, Guid planoId, CancellationToken cancellationToken = default);
+    Task<CalendarioReajusteResponse> ConfirmarAsync(Guid usuarioId, Guid planoId, string token, CancellationToken cancellationToken = default);
 }

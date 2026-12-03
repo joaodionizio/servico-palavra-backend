@@ -6,12 +6,9 @@ namespace ServicoPalavra.Application.Abstractions;
 public interface IPlanoBiblicoRepository
 {
     Task LockUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default);
-    Task<PlanoBiblicoUsuario?> GetAtivoAsync(Guid usuarioId, CancellationToken cancellationToken = default);
+    Task<PlanoBiblicoUsuario?> GetAtivoAsync(Guid usuarioId, bool forUpdate, CancellationToken cancellationToken = default);
     Task<PlanoBiblicoUsuario?> GetByIdAsync(Guid id, Guid usuarioId, CancellationToken cancellationToken = default);
-    Task<PlanoBiblicoUsuario?> GetByIdForUpdateAsync(Guid id, Guid usuarioId, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<PlanoBiblicoDia>> ListDiasAsync(Guid planoId, Guid usuarioId, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<PlanoBiblicoDia>> ListDiasPendentesForUpdateAsync(Guid planoId, Guid usuarioId, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<DateOnly>> ListDatasDiasConcluidosAsync(Guid planoId, Guid usuarioId, CancellationToken cancellationToken = default);
+    Task<PlanoBiblicoCalendarState?> GetCalendarAsync(Guid planoId, Guid usuarioId, bool forUpdate, CancellationToken cancellationToken);
     Task<IReadOnlyList<PlanoBiblicoDiaResponse>> ListDiaResponsesAsync(Guid planoId, Guid usuarioId, CancellationToken cancellationToken = default);
     Task<PlanoBiblicoDiaResponse?> GetDiaResponseAsync(Guid diaId, Guid usuarioId, CancellationToken cancellationToken = default);
     Task<PlanoBiblicoDia?> GetDiaAsync(Guid diaId, Guid usuarioId, CancellationToken cancellationToken = default);

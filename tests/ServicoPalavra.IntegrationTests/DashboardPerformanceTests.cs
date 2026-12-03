@@ -28,24 +28,28 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
         Assert.Equal(4, _factory.DashboardCommandCounter.Count);
     }
 
-    [Fact]
-    public async Task Dashboard_with_active_plan_and_today_reading_uses_exactly_five_read_commands()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public async Task Dashboard_with_an_active_plan_uses_five_read_commands_even_when_the_reading_is_overdue(int daysFromToday)
     {
         var (client, userId) = await RegisterUserAsync();
         var planId = Guid.NewGuid();
+        DateOnly scheduledDate;
 
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var today = scope.ServiceProvider.GetRequiredService<ICalendarClock>().GetCurrent().Today;
+            scheduledDate = today.AddDays(daysFromToday);
             db.PlanosBiblicosUsuario.Add(new PlanoBiblicoUsuario
             {
                 Id = planId,
                 UsuarioId = userId,
                 Nome = "Plano performance",
                 DuracaoDias = 1,
-                DataInicio = today,
-                DataFimPrevista = today,
+                DataInicio = scheduledDate,
+                DataFimPrevista = scheduledDate,
                 ModoCriacao = ModoCriacaoPlanoBiblico.NovoDoInicio,
                 Ativo = true,
                 Status = StatusPlanoBiblico.Ativo,
@@ -57,7 +61,7 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
                 PlanoBiblicoUsuarioId = planId,
                 DiaNumero = 1,
                 MesNumero = 1,
-                DataPrevista = today,
+                DataPrevista = scheduledDate,
                 LeiturasTexto = "Evangelho de Joao 1",
                 CriadoEm = DateTime.UtcNow
             });
@@ -74,6 +78,7 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
         var data = document.RootElement.GetProperty("data");
         Assert.Equal(planId, data.GetProperty("planoBiblicoAtivo").GetProperty("id").GetGuid());
         Assert.Equal(1, data.GetProperty("leituraHoje").GetProperty("diaNumero").GetInt32());
+        Assert.Equal(scheduledDate, data.GetProperty("leituraHoje").GetProperty("dataPrevista").Deserialize<DateOnly>());
     }
 
     private async Task<(HttpClient Client, Guid UserId)> RegisterUserAsync()

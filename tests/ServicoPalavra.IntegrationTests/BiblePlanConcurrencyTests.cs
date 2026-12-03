@@ -227,9 +227,9 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
         Assert.Equal(DateTimeKind.Utc, progress.CompletedAt!.Value.Kind);
         Assert.Null(progress.UpdatedAt);
         Assert.Equal(FirstInstant.UtcDateTime, after.Position!.UpdatedAt);
-        Assert.Equal(before.Days[0], after.Days[0]);
-        Assert.Equal(Today.AddDays(1), after.Days[1].Date);
-        Assert.Equal(Today.AddDays(29), after.End);
+        Assert.Equal(before.Days, after.Days);
+        Assert.Equal(before.End, after.End);
+        Assert.Equal(before.UpdatedAt, after.UpdatedAt);
     }
 
     [PostgreSqlFact]
@@ -269,8 +269,9 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
         Assert.Equal(reopeningInstant.UtcDateTime, after.Position!.UpdatedAt);
         Assert.Equal(before.Progress.Single(item => item.DayId == otherDay),
             after.Progress.Single(item => item.DayId == otherDay));
-        Assert.Equal(before.Days[1], after.Days[1]);
-        Assert.Equal(Today, after.Days[0].Date);
+        Assert.Equal(before.Days, after.Days);
+        Assert.Equal(before.End, after.End);
+        Assert.Equal(before.UpdatedAt, after.UpdatedAt);
     }
 
     [PostgreSqlFact]
@@ -291,50 +292,270 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
         AssertSameSchedule(before, await ReadScheduleAsync(user.Id, plan.Id));
     }
 
-    [PostgreSqlFact]
-    public async Task Completion_waits_for_day_list_repair_and_preserves_its_committed_date()
+    [Fact]
+    public async Task Plan_reads_dashboard_progress_and_simulation_preserve_a_calendar_with_five_overdue_days()
     {
         using var user = await RegisterAsync();
-        var plan = await SeedPlanAsync(user.Client, Today.AddDays(-4));
+        var plan = await SeedPlanAsync(user.Client, Today.AddDays(-5));
         var before = await ReadScheduleAsync(user.Id, plan.Id);
-        using var second = await LoginAsync(user.Email);
-        var (firstResponse, secondResponse) = await RunInOrderAsync(
-            () => user.Client.GetAsync($"{Endpoint}/{plan.Id}/dias"),
-            () => SetCompletionAsync(second, before.Days[0].Id, complete: true));
-        using var days = firstResponse;
-        using var completion = secondResponse;
+        var savesBefore = _failure.PositiveSaves;
 
-        var repaired = (await ReadDataAsync<PlanoBiblicoDiaResponse[]>(days))[0];
-        Assert.False(repaired.Concluido);
-        Assert.Equal(Today, repaired.DataPrevista);
-        Assert.Equal(repaired with { Concluido = true }, await ReadDataAsync<PlanoBiblicoDiaResponse>(completion));
-        var persisted = await ReadScheduleAsync(user.Id, plan.Id);
-        Assert.Equal(Today, persisted.Days[0].Date);
-        Assert.Equal(Today.AddDays(1), persisted.Days[1].Date);
-        Assert.Equal(FirstInstant.UtcDateTime, Assert.Single(persisted.Progress).CompletedAt);
+        foreach (var route in new[] { "ativo", "me/ativo", plan.Id.ToString() })
+        {
+            using var response = await user.Client.GetAsync($"{Endpoint}/{route}");
+            Assert.Equal(plan, await ReadDataAsync<PlanoBiblicoResponse>(response));
+        }
+
+        using var daysResponse = await user.Client.GetAsync($"{Endpoint}/{plan.Id}/dias");
+        var days = await ReadDataAsync<PlanoBiblicoDiaResponse[]>(daysResponse);
+        Assert.Equal(before.Days.Select(x => x.Date), days.Select(x => x.DataPrevista));
+        using var dashboard = await user.Client.GetAsync("/api/dashboard/me");
+        Assert.Equal(before.End, (await ReadDataAsync<DashboardMeResponse>(dashboard)).PlanoBiblicoAtivo!.DataFimPrevista);
+        AssertSameSchedule(before, await ReadScheduleAsync(user.Id, plan.Id));
+
+        using var summaryResponse = await user.Client.GetAsync($"{CalendarRoute(plan.Id)}/atrasos");
+        var summary = await ReadDataAsync<CalendarioSituacaoResponse>(summaryResponse);
+        Assert.True(summaryResponse.Headers.CacheControl?.NoStore);
+        Assert.Equal(new CalendarioSituacaoResponse(plan.Id, Today, 5, days.Length, before.End, true,
+            new CalendarioDiagnosticoResponse(0, 0, 0, false)), summary);
+
+        var simulation = await SimulateAsync(user.Client, plan.Id);
+        var repeated = await SimulateAsync(user.Client, plan.Id);
+        Assert.Equal(summary, simulation.Situacao);
+        Assert.Equal(before.End.AddDays(5), simulation.DataFimEstimada);
+        Assert.Equal(simulation with { TokenSimulacao = null }, repeated with { TokenSimulacao = null });
+        AssertSameSchedule(before, await ReadScheduleAsync(user.Id, plan.Id));
+
+        Assert.Equal(savesBefore, _failure.PositiveSaves);
+
+        using var completed = await SetCompletionAsync(user.Client, days[0].Id, complete: true);
+        Assert.True((await ReadDataAsync<PlanoBiblicoDiaResponse>(completed)).Concluido);
+        using var reopened = await SetCompletionAsync(user.Client, days[0].Id, complete: false);
+        Assert.False((await ReadDataAsync<PlanoBiblicoDiaResponse>(reopened)).Concluido);
+        var after = await ReadScheduleAsync(user.Id, plan.Id);
+        AssertSameSchedule(before with { Progress = after.Progress, Position = after.Position }, after);
+        using var stale = await ConfirmAsync(user.Client, plan.Id, simulation.TokenSimulacao!);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        AssertSameSchedule(after, await ReadScheduleAsync(user.Id, plan.Id));
+    }
+
+    [Fact]
+    public async Task Explicit_confirmation_preserves_out_of_order_history_and_replay_does_not_write_again()
+    {
+        using var user = await RegisterAsync();
+        var plan = await SeedPlanAsync(user.Client, Today.AddDays(-5));
+        var initial = await ReadScheduleAsync(user.Id, plan.Id);
+        using var completion = await SetCompletionAsync(user.Client, initial.Days[5].Id, complete: true);
+        Assert.True((await ReadDataAsync<PlanoBiblicoDiaResponse>(completion)).Concluido);
+        var before = await ReadScheduleAsync(user.Id, plan.Id);
+
+        var simulation = await SimulateAsync(user.Client, plan.Id);
+        using var confirmation = await ConfirmAsync(user.Client, plan.Id, simulation.TokenSimulacao!);
+        var result = await ReadDataAsync<CalendarioReajusteResponse>(confirmation);
+        Assert.Equal(plan.Id, result.PlanoId);
+        Assert.Equal(simulation.DataFimEstimada, result.DataFimPrevista);
+
+        var after = await ReadScheduleAsync(user.Id, plan.Id);
+        Assert.Equal(before.Start, after.Start);
+        Assert.Equal(result.DataFimPrevista, after.End);
+        Assert.Equal(before.Days[5], after.Days[5]);
+        Assert.Equal(before.Progress, after.Progress);
+        Assert.Equal(before.Position, after.Position);
+        var pendingDays = after.Days.Where(day => day.Id != before.Days[5].Id).ToArray();
+        Assert.Equal(Today.AddDays(1), pendingDays[0].Date);
+        Assert.Equal(Enumerable.Range(1, pendingDays.Length).Select(n => (DateOnly?)Today.AddDays(n)),
+            pendingDays.Select(x => x.Date));
+        Assert.Equal(before.Days.Zip(after.Days).Count(pair => pair.First.Date != pair.Second.Date), result.DiasReajustados);
+
+        _time.Now = _time.Now.AddMinutes(5);
+        using var retry = await ConfirmAsync(user.Client, plan.Id, simulation.TokenSimulacao!);
+        Assert.Equal(result, await ReadDataAsync<CalendarioReajusteResponse>(retry));
+        AssertSameSchedule(after, await ReadScheduleAsync(user.Id, plan.Id));
+    }
+
+    [Fact]
+    public async Task Confirmation_rejects_replaced_plan_and_never_applies_to_its_successor()
+    {
+        using var user = await RegisterAsync();
+        var plan = await SeedPlanAsync(user.Client, Today.AddDays(-5));
+        var simulation = await SimulateAsync(user.Client, plan.Id);
+        using var replacement = await AlterAsync(user.Client, ModoAlteracaoPlanoBiblico.RecomecarDoInicio, plan.Id);
+        var successor = await ReadDataAsync<PlanoBiblicoResponse>(replacement);
+        var oldState = await ReadScheduleAsync(user.Id, plan.Id);
+        var newState = await ReadScheduleAsync(user.Id, successor.Id);
+
+        using var original = await ConfirmAsync(user.Client, plan.Id, simulation.TokenSimulacao!);
+        using var wrongPlan = await ConfirmAsync(user.Client, successor.Id, simulation.TokenSimulacao!);
+        using var oldSummary = await user.Client.GetAsync($"{CalendarRoute(plan.Id)}/atrasos");
+        Assert.Equal(HttpStatusCode.Conflict, original.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, wrongPlan.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, oldSummary.StatusCode);
+        AssertSameSchedule(oldState, await ReadScheduleAsync(user.Id, plan.Id));
+        AssertSameSchedule(newState, await ReadScheduleAsync(user.Id, successor.Id));
+    }
+
+    [Fact]
+    public async Task Confirmation_rejects_a_calendar_edited_since_simulation_without_any_progress_change()
+    {
+        using var user = await RegisterAsync();
+        var plan = await SeedPlanAsync(user.Client, Today.AddDays(-5));
+        var simulation = await SimulateAsync(user.Client, plan.Id);
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var day = await db.PlanosBiblicosDias.SingleAsync(x => x.PlanoBiblicoUsuarioId == plan.Id && x.DiaNumero == 2);
+            day.DataPrevista = Today.AddDays(100);
+            await db.SaveChangesAsync();
+        }
+
+        var edited = await ReadScheduleAsync(user.Id, plan.Id);
+        using var stale = await ConfirmAsync(user.Client, plan.Id, simulation.TokenSimulacao!);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        AssertSameSchedule(edited, await ReadScheduleAsync(user.Id, plan.Id));
+    }
+
+    [Fact]
+    public async Task A_simulation_expires_at_civil_midnight_even_when_the_utc_date_does_not_change()
+    {
+        _time.Now = new DateTimeOffset(2027, 1, 1, 2, 59, 59, TimeSpan.Zero);
+        var civilDay = new DateOnly(2026, 12, 31);
+        using var user = await RegisterAsync();
+        var plan = await SeedPlanAsync(user.Client, civilDay.AddDays(-5));
+        var simulation = await SimulateAsync(user.Client, plan.Id);
+        var before = await ReadScheduleAsync(user.Id, plan.Id);
+        Assert.Equal(civilDay, simulation.Situacao.Hoje);
+
+        _time.Now = _time.Now.AddSeconds(1);
+        using var response = await ConfirmAsync(user.Client, plan.Id, simulation.TokenSimulacao!);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        AssertSameSchedule(before, await ReadScheduleAsync(user.Id, plan.Id));
+        var fresh = await SimulateAsync(user.Client, plan.Id);
+        Assert.Equal(civilDay.AddDays(1), fresh.Situacao.Hoje);
+        Assert.Equal(simulation.DataFimEstimada.AddDays(1), fresh.DataFimEstimada);
+    }
+
+    [Fact]
+    public async Task Confirmation_rejects_foreign_plans_missing_csrf_and_invalid_tokens()
+    {
+        using var owner = await RegisterAsync();
+        using var other = await RegisterAsync();
+        var plan = await SeedPlanAsync(owner.Client, Today.AddDays(-5));
+        var simulation = await SimulateAsync(owner.Client, plan.Id);
+        var before = await ReadScheduleAsync(owner.Id, plan.Id);
+
+        using var foreignSummary = await other.Client.GetAsync($"{CalendarRoute(plan.Id)}/atrasos");
+        using var foreignSimulation = await other.Client.GetAsync($"{CalendarRoute(plan.Id)}/simulacao");
+        using var foreignConfirm = await ConfirmAsync(other.Client, plan.Id, simulation.TokenSimulacao!);
+        Assert.Equal(HttpStatusCode.NotFound, foreignSummary.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, foreignSimulation.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, foreignConfirm.StatusCode);
+        using var invalid = await ConfirmAsync(owner.Client, plan.Id, "token-invalido");
+        Assert.Equal(HttpStatusCode.Conflict, invalid.StatusCode);
+        using var missing = await ConfirmAsync(owner.Client, plan.Id, "");
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        using var anonymous = _app.CreateClient();
+        using var unauthenticated = await anonymous.GetAsync($"{CalendarRoute(plan.Id)}/simulacao");
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthenticated.StatusCode);
+        owner.Client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        using var csrfRejected = await ConfirmAsync(owner.Client, plan.Id, simulation.TokenSimulacao!);
+        Assert.Equal(HttpStatusCode.BadRequest, csrfRejected.StatusCode);
+        AssertSameSchedule(before, await ReadScheduleAsync(owner.Id, plan.Id));
     }
 
     [PostgreSqlFact]
-    public async Task Dashboard_rechecks_overdue_calendar_after_waiting_for_completion()
+    public async Task Concurrent_confirmations_apply_once_and_return_the_same_result()
     {
         using var user = await RegisterAsync();
-        var plan = await SeedPlanAsync(user.Client, Today.AddDays(-4));
-        var before = await ReadScheduleAsync(user.Id, plan.Id);
         using var second = await LoginAsync(user.Email);
+        var plan = await SeedPlanAsync(user.Client, Today.AddDays(-5));
+        var simulation = await SimulateAsync(user.Client, plan.Id);
+        var savesBefore = _failure.PositiveSaves;
+        var (firstResponse, secondResponse) = await RunInOrderAsync(
+            () => ConfirmAsync(user.Client, plan.Id, simulation.TokenSimulacao!),
+            () => ConfirmAsync(second, plan.Id, simulation.TokenSimulacao!));
+        using var first = firstResponse;
+        using var retry = secondResponse;
+        var result = await ReadDataAsync<CalendarioReajusteResponse>(first);
+        Assert.Equal(result, await ReadDataAsync<CalendarioReajusteResponse>(retry));
+        var persisted = await ReadScheduleAsync(user.Id, plan.Id);
+        Assert.Equal(simulation.DataFimEstimada, persisted.End);
+        Assert.Equal(Today, persisted.Days[0].Date);
+        Assert.Equal(1, _failure.PositiveSaves - savesBefore);
+    }
+
+    [PostgreSqlFact]
+    public async Task Completion_waits_for_confirmation_and_preserves_the_confirmed_date()
+    {
+        using var user = await RegisterAsync();
+        using var second = await LoginAsync(user.Email);
+        var plan = await SeedPlanAsync(user.Client, Today.AddDays(-5));
+        var before = await ReadScheduleAsync(user.Id, plan.Id);
+        var simulation = await SimulateAsync(user.Client, plan.Id);
+        var (firstResponse, secondResponse) = await RunInOrderAsync(
+            () => ConfirmAsync(user.Client, plan.Id, simulation.TokenSimulacao!),
+            () => SetCompletionAsync(second, before.Days[0].Id, complete: true));
+        using var confirmation = firstResponse;
+        using var completion = secondResponse;
+        Assert.Equal(simulation.DataFimEstimada, (await ReadDataAsync<CalendarioReajusteResponse>(confirmation)).DataFimPrevista);
+        var day = await ReadDataAsync<PlanoBiblicoDiaResponse>(completion);
+        Assert.True(day.Concluido);
+        Assert.Equal(Today, day.DataPrevista);
+        var persisted = await ReadScheduleAsync(user.Id, plan.Id);
+        Assert.Equal(Today.AddDays(1), persisted.Days[1].Date);
+        Assert.Equal(FirstInstant.UtcDateTime, Assert.Single(persisted.Progress).CompletedAt);
+
+        using var retry = await ConfirmAsync(user.Client, plan.Id, simulation.TokenSimulacao!);
+        Assert.Equal(HttpStatusCode.Conflict, retry.StatusCode);
+        AssertSameSchedule(persisted, await ReadScheduleAsync(user.Id, plan.Id));
+    }
+
+    [PostgreSqlFact]
+    public async Task Confirmation_waits_for_completion_and_conflicts_without_redistributing()
+    {
+        using var user = await RegisterAsync();
+        using var second = await LoginAsync(user.Email);
+        var plan = await SeedPlanAsync(user.Client, Today.AddDays(-5));
+        var before = await ReadScheduleAsync(user.Id, plan.Id);
+        var simulation = await SimulateAsync(user.Client, plan.Id);
         var (firstResponse, secondResponse) = await RunInOrderAsync(
             () => SetCompletionAsync(user.Client, before.Days[0].Id, complete: true),
-            () => second.GetAsync("/api/dashboard/me"));
+            () => ConfirmAsync(second, plan.Id, simulation.TokenSimulacao!));
         using var completion = firstResponse;
-        using var dashboard = secondResponse;
-
+        using var confirmation = secondResponse;
         Assert.True((await ReadDataAsync<PlanoBiblicoDiaResponse>(completion)).Concluido);
-        var result = await ReadDataAsync<DashboardMeResponse>(dashboard);
+        Assert.Equal(HttpStatusCode.Conflict, confirmation.StatusCode);
         var persisted = await ReadScheduleAsync(user.Id, plan.Id);
-        Assert.Equal(1, result.PlanoBiblicoAtivo!.DiasConcluidos);
-        Assert.Equal(persisted.End, result.PlanoBiblicoAtivo.DataFimPrevista);
-        Assert.Equal(persisted.Days[1].Id, result.LeituraHoje!.DiaId);
-        Assert.Equal(Today.AddDays(1), result.LeituraHoje.DataPrevista);
-        Assert.Equal(before.Days[0], persisted.Days[0]);
+        Assert.Equal(before.End, persisted.End);
+        Assert.Equal(before.Days, persisted.Days);
+        Assert.True(Assert.Single(persisted.Progress).Completed);
+    }
+
+    [PostgreSqlFact]
+    public async Task Dashboard_reads_committed_calendar_without_waiting_for_an_uncommitted_progress_write()
+    {
+        using var user = await RegisterAsync();
+        using var second = await LoginAsync(user.Email);
+        var plan = await SeedPlanAsync(user.Client, Today.AddDays(-5));
+        var before = await ReadScheduleAsync(user.Id, plan.Id);
+        using var pause = _fixture.PauseNextCommit();
+        var operation = SetCompletionAsync(user.Client, before.Days[0].Id, complete: true);
+        try
+        {
+            Assert.IsType<int>(await pause.Reached.Task.WaitAsync(Timeout));
+            using var dashboard = await second.GetAsync("/api/dashboard/me").WaitAsync(Timeout);
+            var response = await ReadDataAsync<DashboardMeResponse>(dashboard);
+            Assert.Equal(0, response.PlanoBiblicoAtivo!.DiasConcluidos);
+            Assert.Equal(before.End, response.PlanoBiblicoAtivo.DataFimPrevista);
+            Assert.Equal(before.Days[5].Date, response.LeituraHoje!.DataPrevista);
+        }
+        finally
+        {
+            pause.Dispose();
+        }
+
+        using var completion = await operation.WaitAsync(Timeout);
+        Assert.True((await ReadDataAsync<PlanoBiblicoDiaResponse>(completion)).Concluido);
+        Assert.Equal(before.Days, (await ReadScheduleAsync(user.Id, plan.Id)).Days);
     }
 
     [PostgreSqlFact]
@@ -368,10 +589,32 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
     public Task Failure_after_progress_save_rolls_back() => AssertRollbackAsync(saveNumber: 1);
 
     [PostgreSqlFact]
-    public Task Failure_after_calendar_save_rolls_back_progress_position_and_calendar() => AssertRollbackAsync(saveNumber: 3);
+    public Task Failure_after_position_save_rolls_back() => AssertRollbackAsync(saveNumber: 2);
 
     [PostgreSqlFact]
-    public async Task Cancellation_before_commit_rolls_back_all_calendar_changes()
+    public async Task Failure_after_adjustment_save_rolls_back_calendar_and_allows_retry_of_the_same_token()
+    {
+        using var user = await RegisterAsync();
+        var plan = await SeedPlanAsync(user.Client, Today.AddDays(-5));
+        var original = await ReadScheduleAsync(user.Id, plan.Id);
+        using var completed = await SetCompletionAsync(user.Client, original.Days[0].Id, complete: true);
+        Assert.True((await ReadDataAsync<PlanoBiblicoDiaResponse>(completed)).Concluido);
+        var before = await ReadScheduleAsync(user.Id, plan.Id);
+        var simulation = await SimulateAsync(user.Client, plan.Id);
+        _failure.Arm(1);
+
+        using var failed = await ConfirmAsync(user.Client, plan.Id, simulation.TokenSimulacao!);
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        Assert.Contains(SaveFailure.Message, await failed.Content.ReadAsStringAsync());
+        AssertSameSchedule(before, await ReadScheduleAsync(user.Id, plan.Id));
+
+        using var retry = await ConfirmAsync(user.Client, plan.Id, simulation.TokenSimulacao!);
+        var result = await ReadDataAsync<CalendarioReajusteResponse>(retry);
+        Assert.Equal(simulation.DataFimEstimada, result.DataFimPrevista);
+    }
+
+    [PostgreSqlFact]
+    public async Task Cancellation_before_commit_rolls_back_progress_and_position()
     {
         using var user = await RegisterAsync();
         var plan = await SeedPlanAsync(user.Client, Today.AddDays(-4));
@@ -453,7 +696,6 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
     {
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.True(db.Database.IsNpgsql());
         if (!await db.BaseBiblica.AnyAsync())
         {
             await new BaseBiblicaV2Importer(db).ImportAsync(BiblePlanGenerationTests.FindRepositoryFile(
@@ -499,6 +741,21 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
         expectedPlan.HasValue
             ? client.PostAsJsonAsync($"{Endpoint}/alterar", new AlterarPlanoBiblicoRequest(0, 1, mode, expectedPlan))
             : client.PostAsJsonAsync($"{Endpoint}/alterar", new { duracaoAnos = 0, duracaoMeses = 1, modo = mode });
+
+    private static string CalendarRoute(Guid planId) => $"{Endpoint}/{planId}/calendario";
+
+    private static async Task<CalendarioSimulacaoResponse> SimulateAsync(HttpClient client, Guid planId)
+    {
+        using var response = await client.GetAsync($"{CalendarRoute(planId)}/simulacao");
+        var simulation = await ReadDataAsync<CalendarioSimulacaoResponse>(response);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.True(simulation.TemAlteracoes);
+        Assert.False(string.IsNullOrEmpty(simulation.TokenSimulacao));
+        return simulation;
+    }
+
+    private static Task<HttpResponseMessage> ConfirmAsync(HttpClient client, Guid planId, string token) =>
+        client.PostAsJsonAsync($"{CalendarRoute(planId)}/reajustes", new ConfirmarReajusteRequest(token));
 
     private static Task<HttpResponseMessage> SetCompletionAsync(HttpClient client, Guid dayId, bool complete) =>
         client.PostAsync($"{Endpoint}/dias/{dayId}/{(complete ? "concluir" : "desmarcar")}", null);
@@ -571,12 +828,20 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
     {
         public const string Message = "Falha controlada após gravação do plano.";
         private int _remaining;
+        private int _positiveSaves;
+
+        public int PositiveSaves => Volatile.Read(ref _positiveSaves);
 
         public void Arm(int saveNumber) => _remaining = saveNumber;
 
         public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result,
             CancellationToken cancellationToken = default)
         {
+            if (result > 0)
+            {
+                Interlocked.Increment(ref _positiveSaves);
+            }
+
             if (result > 0 && _remaining > 0 && --_remaining == 0)
             {
                 throw new InvalidOperationException(Message);

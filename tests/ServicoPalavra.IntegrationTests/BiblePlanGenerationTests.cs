@@ -468,7 +468,7 @@ public sealed class BiblePlanGenerationTests : IDisposable
             .Build();
         var repository = new PlanoBiblicoRepository(db);
         return new PlanoBiblicoService(repository, new BiblePlanGeneratorService(repository),
-            new PlanoBiblicoCalendarService(repository, db), new CalendarClock(time, configuration),
+            new CalendarClock(time, configuration),
             db, new PlanoBiblicoTransaction(repository, db));
     }
 
