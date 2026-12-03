@@ -59,32 +59,35 @@ Variaveis esperadas:
 
 A API aceita `PORT`, `ASPNETCORE_URLS` ou `urls` e deve escutar em `0.0.0.0:{PORT}` em producao.
 
-## Recuperacao De Senha / SMTP
+## Recuperação de senha — Entrega 2.3.2
 
-O backend nao depende de um provedor pago especifico. O envio usa SMTP configuravel e os segredos ficam somente no provedor de deploy.
+O backend seleciona o transporte por `Email__PasswordReset__Provider`. O valor padrão `smtp` preserva configurações existentes. O Render Free bloqueia as portas SMTP 25, 465 e 587. Para um piloto autorizado do Brevo via HTTPS, configure no backend:
 
-Variaveis:
-
-```bash
-FRONTEND_BASE_URL=https://seu-frontend.example
-SMTP_HOST=<host-do-provedor>
-SMTP_PORT=587
-SMTP_USERNAME=<secret>
-SMTP_PASSWORD=<secret>
-SMTP_FROM_ADDRESS=no-reply@seu-dominio.example
-SMTP_FROM_NAME="Servico da Palavra"
-SMTP_ENABLE_SSL=true
+```dotenv
+Email__PasswordReset__Provider=brevo
+FRONTEND_BASE_URL=https://seu-app.vercel.app
+Email__Brevo__ApiKey=<secret>
+Email__Brevo__FromAddress=<remetente-verificado-no-Brevo>
+Email__Brevo__FromName="Serviço da Palavra — Sentinelas da Manhã"
+Email__Brevo__BodyFormat=html
+Email__Brevo__TimeoutSeconds=10
 ```
 
-O link gerado aponta para:
+Use a origem HTTPS do frontend, sem caminho, query, fragmento ou credenciais. `Email__PasswordReset__FrontendBaseUrl` tem precedência sobre `FRONTEND_BASE_URL`. Remetente, nome de exibição e chave são obrigatórios com Brevo. O timeout vale para a tentativa HTTP completa e aceita de 1 a 60 segundos. Os formatos `html` e `text` enviam uma versão por chamada, conforme o contrato do corpo inline do Brevo. Guarde a chave como segredo do backend.
+
+Antes de aprovar o piloto, valide o remetente e a ativação transacional no Brevo. Confirme a entrega para destinatários externos em caixas de teste autorizadas e inspecione a mensagem original para verificar o link direto e a ausência de pixel. O adaptador não insere recursos de rastreamento e solicita ausência de consentimento e remoção do pixel. O Brevo documenta que o Free ignora `removeTrackingPixel` e pode registrar aberturas agregadas. Se houver pixel ou link de rastreamento na mensagem entregue, use a alternativa Mailjet para a próxima validação. [Integração Brevo](https://developers.brevo.com/docs/send-a-transactional-email) · [Remoção de pixel](https://developers.brevo.com/changelog/2026/10/29) · [Controles do Mailjet](https://dev.mailjet.com/docs/email-api/send-api-v3/send-api-v3-to-31)
+
+O link compatível com o frontend atual continua sendo:
 
 ```text
 /redefinir-senha?userId=<guid>&token=<token-url-safe>
 ```
 
-O token de redefinicao expira em 1 hora. Nunca registrar em logs o token, a URL completa de reset, senha SMTP ou senha do usuario.
+O token de redefinição expira em uma hora. O contrato público continua com a resposta genérica de solicitação e a validação pelo Identity. A seleção do transporte não exige alteração no frontend.
 
-Se SMTP/`FRONTEND_BASE_URL` nao estiverem configurados, a API continua retornando a resposta publica generica para nao permitir enumeracao de contas, mas nenhum e-mail e enviado; trate isso como erro de configuracao operacional antes de publicar a feature.
+O resultado interno distingue aceitação pelo provedor de entrega. Quando a tentativa falha, o worker registra somente a categoria, o status HTTP e o tempo de espera quando disponível. Configuração ou credenciais inválidas exigem correção operacional. A classificação distingue rejeição definitiva, falha transitória, timeout, resposta inesperada, limite de chamadas e falta de créditos. A fila em memória faz uma tentativa por item. Em caso de timeout ou resposta inesperada, a aceitação pode ser incerta. Na próxima etapa, use o `RetryAfter` do resultado de falha para agendar a próxima tentativa elegível e trate a duplicidade diante de aceitação incerta.
+
+Para o transporte legado, continuam disponíveis `FRONTEND_BASE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_ADDRESS`, `SMTP_FROM_NAME` e `SMTP_ENABLE_SSL`.
 
 ## Admin Inicial
 

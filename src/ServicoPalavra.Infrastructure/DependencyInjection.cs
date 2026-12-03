@@ -95,7 +95,28 @@ public static class DependencyInjection
         services.AddScoped<IProgressoRepository, ProgressoRepository>();
         services.AddScoped<IPlanoBiblicoRepository, PlanoBiblicoRepository>();
         services.AddScoped<IDashboardReadRepository, DashboardReadRepository>();
-        services.AddScoped<IPasswordResetEmailSender, SmtpPasswordResetEmailSender>();
+        var emailProvider = (configuration["Email:PasswordReset:Provider"] ?? "smtp").Trim().ToLowerInvariant();
+        switch (emailProvider)
+        {
+            case "brevo":
+                services.AddHttpClient<IPasswordResetEmailSender, BrevoPasswordResetEmailSender>(client =>
+                    {
+                        client.Timeout = Timeout.InfiniteTimeSpan;
+                    })
+                    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+                    {
+                        AllowAutoRedirect = false,
+                        UseCookies = false
+                    })
+                    .RemoveAllLoggers();
+                break;
+            case "smtp":
+                services.AddScoped<IPasswordResetEmailSender, SmtpPasswordResetEmailSender>();
+                break;
+            default:
+                throw new InvalidOperationException("Email:PasswordReset:Provider deve ser smtp ou brevo.");
+        }
+
         services.AddSingleton<IPasswordResetEmailQueue, PasswordResetEmailQueue>();
         services.AddHostedService<PasswordResetEmailWorker>();
         services.AddScoped<DatabaseSeeder>();

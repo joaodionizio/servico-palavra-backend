@@ -35,14 +35,21 @@ public sealed class PasswordResetEmailWorker : BackgroundService
                     job.UserId,
                     job.EncodedToken,
                     stoppingToken);
+                _logger.LogDebug("Email de recuperacao de senha aceito pelo provedor.");
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
-            catch (Exception exception)
+            catch (PasswordResetEmailException exception)
             {
-                _logger.LogError(exception, "Falha ao processar email de recuperacao de senha em background.");
+                _logger.LogWarning(
+                    "Envio de recuperacao de senha falhou. Categoria: {Failure}. Status HTTP: {StatusCode}. Aguardar: {RetryAfter}.",
+                    exception.Failure, (int?)exception.StatusCode, exception.RetryAfter);
+            }
+            catch (Exception)
+            {
+                _logger.LogError("Falha inesperada ao processar email de recuperacao de senha em background.");
             }
         }
     }
