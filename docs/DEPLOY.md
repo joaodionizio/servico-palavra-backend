@@ -41,7 +41,7 @@ dotnet ef database update \
 
 Use `ServicoPalavra.Infrastructure` como startup project para que o EF use a factory design-time sem inicializar a API.
 
-A recuperacao de senha usa os token providers do ASP.NET Core Identity e nao exige migration propria.
+Os tokens de recuperação usam os providers do ASP.NET Core Identity. A Entrega 2.3.3 adiciona a migration das tabelas de fila e reservas de cota.
 
 ## Render
 
@@ -59,7 +59,7 @@ Variaveis esperadas:
 
 A API aceita `PORT`, `ASPNETCORE_URLS` ou `urls` e deve escutar em `0.0.0.0:{PORT}` em producao.
 
-## Recuperação de senha — Entrega 2.3.2.1
+## Recuperação de senha — Entrega 2.3.3
 
 O backend seleciona um único transporte por `Email__PasswordReset__Provider`. O padrão é `mailjet`. Configurações legadas que dependiam do SMTP implícito precisam selecionar `smtp` explicitamente. O valor `brevo` também exige seleção explícita. O Render Free bloqueia as portas SMTP 25, 465 e 587.
 
@@ -83,17 +83,24 @@ Para o piloto, use o plano Free sem cadastrar cartão. Verifique um endereço de
 
 O HTTP 200 precisa conter um único resultado com `Status: success` e a identificação da mensagem do destinatário solicitado. Erros individuais são classificados pelo respectivo `StatusCode`, inclusive quando o status HTTP externo é 200. O `429` documentado corresponde a limitação de chamadas. Os limites de mensagens do Free podem resultar em aceitação e enfileiramento pelo provedor. As categorias `TimedOut`, `InvalidResponse` e falhas de rede ou servidor podem envolver aceitação incerta. Cada tentativa usa um único provedor. [Resposta da API](https://dev.mailjet.com/docs/email-api/getting-started/send-first-email) · [Erros](https://dev.mailjet.com/docs/email-api/send-api-v31/send-api-errors) · [Rate limits](https://dev.mailjet.com/docs/email-api/email-api-overview/rate-limits)
 
-#### Cotas gratuitas e Entrega 2.3.3
+#### Cotas gratuitas e fila persistente
 
 Em 20/12/2026, o Free oferece 200 e-mails por dia, 6.000 por mês e até 1.000 contatos armazenados. O excedente diário pode permanecer na fila do Mailjet por até três dias, com entrega posterior quando houver capacidade. O link de recuperação pode chegar expirado. O limite mensal também se aplica, e o excedente de contatos pode bloquear envios. [Cotas Free](https://documentation.mailjet.com/hc/en-us/articles/19154256993051-Understanding-Mailjet-Free-Plan-Limits) · [Preços](https://www.mailjet.com/pricing/)
 
-Para a Entrega 2.3.3, planejar:
+Configuração adicional no backend:
 
-- reservar atomicamente a cota diária e mensal antes de despachar ao Mailjet, com margem abaixo das franquias e contadores persistentes entre reinícios e envios concorrentes;
-- contabilizar aceitação conhecida e incerta conservadoramente, reconciliar com o estado no provedor e confirmar as janelas de reinício das cotas no piloto;
-- contabilizar outros envios da mesma conta, manter o limite de contatos e tratar bloqueios operacionais. Preferir uso exclusivo para facilitar a reconciliação;
-- expirar pedidos pendentes e limitar despacho à janela útil do token. Evitar retentativas de resultado incerto sem reconciliação e respeitar `RetryAfter` quando informado;
-- manter resposta pública genérica ao atingir os limites. Validar saturação, restart e concorrência em ambiente isolado.
+```dotenv
+Email__PasswordReset__Queue__HmacKey=<secret-hex-de-32-bytes>
+Email__PasswordReset__Queue__CooldownMinutes=5
+Email__PasswordReset__Queue__DailyLimit=150
+Email__PasswordReset__Queue__MonthlyLimit=4500
+```
+
+A chave deve ser aleatória, exclusiva da recuperação, estável entre instâncias e reinícios. Ausência ou configuração inválida desabilita o despacho e registra falha operacional, preservando a resposta pública genérica. O intervalo aceita de 5 a 60 minutos. Os limites aceitam de 1 a 199 e de 1 a 5.999, respectivamente. Antes de rotacionar a chave, aguarde a expiração dos trabalhos pendentes. A rotação muda os identificadores de frequência e invalida os trabalhos anteriores. As reservas de cota independem da chave.
+
+O Mailjet documenta 200 mensagens por dia civil, mas não especifica o fuso do limite diário nesse guia. A franquia mensal renova à meia-noite UTC na data de renovação da assinatura. Em meses sem o dia correspondente, a renovação cai no último dia do mês. Para independer desses limites de calendário, o backend conta reservas nas janelas móveis de 24 horas e 31 dias em UTC, acrescidas de dois minutos de margem entre reserva e despacho. Os padrões de 150 e 4.500 são conservadores. Cada tentativa reservada consome cota mesmo em caso de rejeição ou aceitação incerta. Use a conta exclusivamente para este fluxo ou ajuste os limites para acomodar outros envios. Confirme o volume real e os bloqueios de contato no piloto. [Renovação da assinatura](https://documentation.mailjet.com/hc/en-us/articles/8625025643803-Mailjet-Subscription-Management)
+
+Consulte [Fila persistente de recuperação](PASSWORD_RECOVERY_QUEUE.md) para os estados, recuperação de leases, retentativas, retenção, migration e procedimento de reversão.
 
 ### Brevo
 
@@ -123,7 +130,7 @@ O link compatível com o frontend atual continua sendo:
 
 O token de redefinição expira em uma hora. O contrato público continua com a resposta genérica de solicitação e a validação pelo Identity. A seleção do transporte não exige alteração no frontend.
 
-O resultado interno distingue aceitação pelo provedor de entrega. Quando a tentativa falha, o worker registra somente a categoria, o status HTTP e o tempo de espera quando disponível. Configuração ou credenciais inválidas exigem correção operacional. A classificação distingue rejeição definitiva, falha transitória, timeout, resposta inesperada, limite de chamadas e falta de créditos. A fila em memória faz uma tentativa por item. Em caso de timeout ou resposta inesperada, a aceitação pode ser incerta. Na próxima etapa, use o `RetryAfter` do resultado de falha para agendar a próxima tentativa elegível e trate a duplicidade diante de aceitação incerta.
+O resultado interno distingue aceitação pelo provedor de entrega. Quando a tentativa falha, o worker registra somente a categoria, o status HTTP e o tempo de espera quando disponível. Configuração ou credenciais inválidas exigem correção operacional. A fila persistente permite até três tentativas quando o provedor informa rejeição explícita por limite de chamadas, respeitando `RetryAfter`, backoff e jitter. Resultados indeterminados ficam retidos para investigação até a limpeza dos registros.
 
 Para o transporte legado, continuam disponíveis `FRONTEND_BASE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_ADDRESS`, `SMTP_FROM_NAME` e `SMTP_ENABLE_SSL`.
 

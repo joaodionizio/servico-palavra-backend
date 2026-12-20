@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Identity;
+using ServicoPalavra.Domain.Entities;
+using ServicoPalavra.Infrastructure.Persistence;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
@@ -228,17 +231,12 @@ public sealed class BrevoPasswordResetEmailTests
             2 => throw new InvalidOperationException($"{Address} {ResetUrl} {ApiKey} {Name}"),
             _ => Task.FromResult(Accepted())
         });
-        var queue = host.Root.GetRequiredService<IPasswordResetEmailQueue>();
+        await PasswordResetWorkerTestSetup.SeedAndEnqueueAsync(host.Root, 3, Address, Name);
         var worker = host.Root.GetServices<IHostedService>().OfType<PasswordResetEmailWorker>().Single();
 
         await worker.StartAsync(CancellationToken.None);
         try
         {
-            for (var index = 0; index < 3; index++)
-            {
-                Assert.True(queue.TryEnqueue(new PasswordResetEmailJob(Address, Name, UserId, Token)));
-            }
-
             await host.Log.Accepted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
         finally
@@ -277,6 +275,7 @@ public sealed class BrevoPasswordResetEmailTests
     {
         private readonly IServiceScope _scope;
         private readonly SimulatedBrevo _handler;
+        private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"email-transport-{Guid.NewGuid():N}.db");
 
         public TestServices(
             Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond,
@@ -286,6 +285,9 @@ public sealed class BrevoPasswordResetEmailTests
             {
                 ["Email:PasswordReset:Provider"] = "brevo",
                 ["FRONTEND_BASE_URL"] = Origin,
+                ["DATABASE_PROVIDER"] = "sqlite",
+                ["ConnectionStrings:DefaultConnection"] = $"Data Source={_dbPath};Pooling=False",
+                ["Email:PasswordReset:Queue:HmacKey"] = new string('a', 64),
                 ["Email:Brevo:ApiKey"] = ApiKey,
                 ["Email:Brevo:FromAddress"] = From,
                 ["Email:Brevo:FromName"] = "Equipe do Serviço da Palavra"
@@ -300,6 +302,7 @@ public sealed class BrevoPasswordResetEmailTests
             services.AddSingleton<IConfiguration>(configuration);
             services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(Log));
             services.AddInfrastructure(configuration);
+            services.AddIdentityCore<ApplicationUser>().AddEntityFrameworkStores<AppDbContext>().AddDefaultTokenProviders();
             services.AddSingleton<TimeProvider>(new FixedClock());
             _handler = new SimulatedBrevo(respond);
             services.AddHttpClient(nameof(IPasswordResetEmailSender)).ConfigurePrimaryHttpMessageHandler(() => _handler);
@@ -317,6 +320,7 @@ public sealed class BrevoPasswordResetEmailTests
         {
             _scope.Dispose();
             Root.Dispose();
+            File.Delete(_dbPath);
         }
     }
 

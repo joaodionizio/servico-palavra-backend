@@ -92,19 +92,10 @@ public sealed class AuthService : IAuthService
         }
 
         var usuario = await _userManager.FindByEmailAsync(email);
-        if (usuario is null || !usuario.Ativo)
-        {
-            return;
-        }
-
-        var token = await _userManager.GeneratePasswordResetTokenAsync(usuario);
-        var encodedToken = EncodeToken(token);
-
-        _passwordResetEmailQueue.TryEnqueue(new PasswordResetEmailJob(
-            usuario.Email ?? email,
-            usuario.Nome,
-            usuario.Id,
-            encodedToken));
+        var eligible = usuario is { Ativo: true };
+        await _passwordResetEmailQueue.RequestAsync(
+            _userManager.NormalizeEmail(email)!, eligible ? usuario!.Id : null,
+            eligible ? usuario!.SecurityStamp : null, cancellationToken);
     }
 
     public async Task ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default)
@@ -218,12 +209,6 @@ public sealed class AuthService : IAuthService
         var roles = await _userManager.GetRolesAsync(usuario);
         return new UsuarioResponse(usuario.Id, usuario.Nome, usuario.Email ?? string.Empty, roles.ToArray());
     }
-
-    private static string EncodeToken(string token) =>
-        Convert.ToBase64String(Encoding.UTF8.GetBytes(token))
-            .TrimEnd('=')
-            .Replace('+', '-')
-            .Replace('/', '_');
 
     private static string DecodeToken(string encodedToken)
     {

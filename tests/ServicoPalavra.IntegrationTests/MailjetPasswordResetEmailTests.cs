@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Identity;
+using ServicoPalavra.Domain.Entities;
+using ServicoPalavra.Infrastructure.Persistence;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
@@ -279,24 +282,31 @@ public sealed class MailjetPasswordResetEmailTests
     public async Task Worker_logs_only_sanitized_categories_and_provider_acceptance()
     {
         var calls = 0;
-        using var host = new TestServices((_, _) => Interlocked.Increment(ref calls) switch
+        var actualSensitiveValues = new ConcurrentQueue<string>();
+        using var host = new TestServices(async (request, cancellationToken) =>
         {
-            1 => Task.FromResult(MessageErrors(429)),
-            2 => throw new HttpRequestException(SensitiveErrorBody()),
-            3 => throw new InvalidOperationException(SensitiveErrorBody()),
-            _ => Task.FromResult(Accepted())
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            var message = json.RootElement.GetProperty("Messages")[0];
+            var recipient = message.GetProperty("To")[0].GetProperty("Email").GetString()!;
+            var link = message.GetProperty("TextPart").GetString()!.Split('\n')
+                .Single(line => line.StartsWith("https://", StringComparison.Ordinal)).Trim();
+            actualSensitiveValues.Enqueue(recipient);
+            actualSensitiveValues.Enqueue(link);
+            actualSensitiveValues.Enqueue(link[(link.IndexOf("&token=", StringComparison.Ordinal) + 7)..]);
+            return Interlocked.Increment(ref calls) switch
+            {
+                1 => MessageErrors(429),
+                2 => throw new HttpRequestException(SensitiveErrorBody()),
+                3 => throw new InvalidOperationException(SensitiveErrorBody()),
+                _ => Accepted(recipient)
+            };
         });
-        var queue = host.Root.GetRequiredService<IPasswordResetEmailQueue>();
+        await PasswordResetWorkerTestSetup.SeedAndEnqueueAsync(host.Root, 4, Address, Name);
         var worker = host.Root.GetServices<IHostedService>().OfType<PasswordResetEmailWorker>().Single();
 
         await worker.StartAsync(CancellationToken.None);
         try
         {
-            for (var index = 0; index < 4; index++)
-            {
-                Assert.True(queue.TryEnqueue(new PasswordResetEmailJob(Address, Name, UserId, Token)));
-            }
-
             await host.Log.Accepted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
         finally
@@ -314,15 +324,19 @@ public sealed class MailjetPasswordResetEmailTests
         {
             Assert.DoesNotContain(secret, logs);
         }
+        foreach (var secret in actualSensitiveValues)
+        {
+            Assert.DoesNotContain(secret, logs);
+        }
     }
 
     private static Task<PasswordResetEmailAcceptance> SendAsync(
         IPasswordResetEmailSender sender, CancellationToken token = default) =>
         sender.SendPasswordResetAsync(Address, Name, UserId, Token, token);
 
-    private static HttpResponseMessage Accepted() => Response(200, JsonSerializer.Serialize(new
+    private static HttpResponseMessage Accepted(string address = Address) => Response(200, JsonSerializer.Serialize(new
     {
-        Messages = new[] { new { Status = "success", To = new[] { new { Email = Address, MessageID = 456789012345678900L } } } }
+        Messages = new[] { new { Status = "success", To = new[] { new { Email = address, MessageID = 456789012345678900L } } } }
     }));
 
     private static HttpResponseMessage MessageErrors(params int[] codes) => Response(200, JsonSerializer.Serialize(new
@@ -340,6 +354,7 @@ public sealed class MailjetPasswordResetEmailTests
     private sealed class TestServices : IDisposable
     {
         private readonly SimulatedMailjet _handler;
+        private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"email-transport-{Guid.NewGuid():N}.db");
 
         public TestServices(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond,
             params (string Key, string? Value)[] overrides)
@@ -347,6 +362,9 @@ public sealed class MailjetPasswordResetEmailTests
             var values = new Dictionary<string, string?>
             {
                 ["FRONTEND_BASE_URL"] = Origin,
+                ["DATABASE_PROVIDER"] = "sqlite",
+                ["ConnectionStrings:DefaultConnection"] = $"Data Source={_dbPath};Pooling=False",
+                ["Email:PasswordReset:Queue:HmacKey"] = new string('a', 64),
                 ["Email:Mailjet:ApiKey"] = ApiKey,
                 ["Email:Mailjet:SecretKey"] = SecretKey,
                 ["Email:Mailjet:FromAddress"] = From,
@@ -365,6 +383,7 @@ public sealed class MailjetPasswordResetEmailTests
             services.AddSingleton<IConfiguration>(configuration);
             services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(Log));
             services.AddInfrastructure(configuration);
+            services.AddIdentityCore<ApplicationUser>().AddEntityFrameworkStores<AppDbContext>().AddDefaultTokenProviders();
             services.AddSingleton<TimeProvider>(new FixedClock());
             _handler = new SimulatedMailjet(respond);
             services.AddHttpClient(nameof(IPasswordResetEmailSender)).ConfigurePrimaryHttpMessageHandler(() => _handler);
@@ -383,6 +402,7 @@ public sealed class MailjetPasswordResetEmailTests
         {
             Scope.Dispose();
             Root.Dispose();
+            File.Delete(_dbPath);
         }
     }
 

@@ -111,7 +111,11 @@ public static class DependencyInjection
                 throw new InvalidOperationException("Email:PasswordReset:Provider deve ser mailjet, brevo ou smtp.");
         }
 
-        services.AddSingleton<IPasswordResetEmailQueue, PasswordResetEmailQueue>();
+        services.AddSingleton<PasswordResetQueueOptions>();
+        services.AddSingleton<PasswordResetQueueSignal>();
+        services.AddScoped<PasswordResetEmailQueue>();
+        services.AddScoped<IPasswordResetEmailQueue>(sp => sp.GetRequiredService<PasswordResetEmailQueue>());
+        services.AddScoped<PasswordResetEmailProcessor>();
         services.AddHostedService<PasswordResetEmailWorker>();
         services.AddScoped<DatabaseSeeder>();
         services.AddScoped<BaseBiblicaV2Importer>();

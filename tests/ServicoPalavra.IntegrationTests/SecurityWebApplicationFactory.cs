@@ -47,7 +47,8 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
                 ["ConnectionStrings:DefaultConnection"] = _connectionString,
                 ["INITIAL_ADMIN_EMAIL"] = "admin@tests.local",
                 ["INITIAL_ADMIN_PASSWORD"] = "Admin12",
-                ["INITIAL_ADMIN_NAME"] = "Admin Tests"
+                ["INITIAL_ADMIN_NAME"] = "Admin Tests",
+                ["Email:PasswordReset:Queue:HmacKey"] = new string('a', 64)
             });
         });
         builder.ConfigureServices(services =>
