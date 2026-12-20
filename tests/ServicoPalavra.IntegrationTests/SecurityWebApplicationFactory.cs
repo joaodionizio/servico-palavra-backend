@@ -22,6 +22,7 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
 
     internal bool LegacyStampValidation { get; init; }
     internal bool DisableEmailWorker { get; init; }
+    internal HttpMessageHandler? SimulatedMailjet { get; init; }
 
     public CapturingPasswordResetEmailSender PasswordResetEmailSender { get; } = new();
     public DashboardCommandCounterInterceptor DashboardCommandCounter { get; } = new();
@@ -56,7 +57,13 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
                 ["INITIAL_ADMIN_EMAIL"] = "admin@tests.local",
                 ["INITIAL_ADMIN_PASSWORD"] = "Admin12",
                 ["INITIAL_ADMIN_NAME"] = "Admin Tests",
-                ["Email:PasswordReset:Queue:HmacKey"] = new string('a', 64)
+                ["Email:PasswordReset:Queue:HmacKey"] = new string('a', 64),
+                ["Email:PasswordReset:Provider"] = "mailjet",
+                ["Email:Mailjet:ApiKey"] = "fake-api-key",
+                ["Email:Mailjet:SecretKey"] = "fake-secret-key",
+                ["Email:Mailjet:FromAddress"] = "sender@example.invalid",
+                ["Email:Mailjet:FromName"] = "Serviço da Palavra — Sentinelas da Manhã",
+                ["FRONTEND_BASE_URL"] = "https://test-app.vercel.app"
             });
         });
         builder.ConfigureServices(services =>
@@ -72,8 +79,15 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
                 services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme,
                     options => options.Events.OnValidatePrincipal = SecurityStampValidator.ValidatePrincipalAsync);
             }
-            services.RemoveAll<IPasswordResetEmailSender>();
-            services.AddSingleton<IPasswordResetEmailSender>(PasswordResetEmailSender);
+            if (SimulatedMailjet is { } mailjet)
+            {
+                services.AddHttpClient(nameof(IPasswordResetEmailSender)).ConfigurePrimaryHttpMessageHandler(() => mailjet);
+            }
+            else
+            {
+                services.RemoveAll<IPasswordResetEmailSender>();
+                services.AddSingleton<IPasswordResetEmailSender>(PasswordResetEmailSender);
+            }
             services.AddSingleton<IInterceptor>(DashboardCommandCounter);
             foreach (var interceptor in _interceptors)
             {

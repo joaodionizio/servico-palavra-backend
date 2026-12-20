@@ -126,6 +126,38 @@ public sealed class PasswordSecurityTests(ITestOutputHelper output)
     }
 
     [PostgreSqlFact]
+    public async Task Recovery_with_postgres_and_simulated_mailjet_revokes_sessions_end_to_end()
+    {
+        var mailjet = new MailjetCapture();
+        using var factory = new SecurityWebApplicationFactory(PostgresPort()) { SimulatedMailjet = mailjet };
+        var (email, id, _) = await CreateUserAsync(factory);
+        using var oldSession = await LoginAsync(factory, email, OldPassword);
+        using var recovery = factory.CreateClient();
+        await CsrfAsync(recovery);
+        using var requested = await recovery.PostAsJsonAsync("/api/auth/password/forgot", new ForgotPasswordRequest(email));
+        Assert.Equal(HttpStatusCode.OK, requested.StatusCode);
+        var body = await mailjet.Received.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        using var document = JsonDocument.Parse(body);
+        var message = document.RootElement.GetProperty("Messages")[0];
+        Assert.Equal("disabled", message.GetProperty("TrackOpens").GetString());
+        Assert.Equal("disabled", message.GetProperty("TrackClicks").GetString());
+        var text = message.GetProperty("TextPart").GetString()!;
+        var html = message.GetProperty("HTMLPart").GetString()!;
+        Assert.Contains("válido por uma hora", text);
+        Assert.Contains("pode ignorar", html);
+        var link = new Uri(text.Split('\n').Single(line => line.StartsWith("https://", StringComparison.Ordinal)).Trim());
+        Assert.Empty(link.Query);
+        var parameters = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery("?" + link.Fragment[1..]);
+        Assert.Equal(id.ToString(), parameters["userId"].ToString());
+        using var reset = await recovery.PostAsJsonAsync("/api/auth/password/reset",
+            new ResetPasswordRequest(id, parameters["token"].ToString(), NewPassword));
+        Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await oldSession.GetAsync("/api/auth/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await recovery.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, OldPassword))).StatusCode);
+        using var newSession = await LoginAsync(factory, email, NewPassword);
+    }
+
+    [PostgreSqlFact]
     public async Task Concurrent_resets_use_independent_connections_and_only_one_commits()
     {
         var barrier = new PasswordSaveBarrier();
@@ -431,6 +463,21 @@ public sealed class PasswordSecurityTests(ITestOutputHelper output)
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", document.RootElement.GetProperty("data").GetProperty("token").GetString());
+    }
+
+    private sealed class MailjetCapture : HttpMessageHandler
+    {
+        internal TaskCompletionSource<string> Received { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("https://api.mailjet.com/v3.1/send", request.RequestUri!.AbsoluteUri);
+            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            Received.TrySetResult(body);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"Messages":[{"Status":"success","To":[{"MessageID":123}]}]}""", Encoding.UTF8, "application/json")
+            };
+        }
     }
 
     private sealed class PasswordSaveBarrier : SaveChangesInterceptor
