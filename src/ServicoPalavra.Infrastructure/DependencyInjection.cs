@@ -95,26 +95,20 @@ public static class DependencyInjection
         services.AddScoped<IProgressoRepository, ProgressoRepository>();
         services.AddScoped<IPlanoBiblicoRepository, PlanoBiblicoRepository>();
         services.AddScoped<IDashboardReadRepository, DashboardReadRepository>();
-        var emailProvider = (configuration["Email:PasswordReset:Provider"] ?? "smtp").Trim().ToLowerInvariant();
+        var emailProvider = (configuration["Email:PasswordReset:Provider"] ?? "mailjet").Trim().ToLowerInvariant();
         switch (emailProvider)
         {
+            case "mailjet":
+                AddEmailHttpClient<MailjetPasswordResetEmailSender>(services);
+                break;
             case "brevo":
-                services.AddHttpClient<IPasswordResetEmailSender, BrevoPasswordResetEmailSender>(client =>
-                    {
-                        client.Timeout = Timeout.InfiniteTimeSpan;
-                    })
-                    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-                    {
-                        AllowAutoRedirect = false,
-                        UseCookies = false
-                    })
-                    .RemoveAllLoggers();
+                AddEmailHttpClient<BrevoPasswordResetEmailSender>(services);
                 break;
             case "smtp":
                 services.AddScoped<IPasswordResetEmailSender, SmtpPasswordResetEmailSender>();
                 break;
             default:
-                throw new InvalidOperationException("Email:PasswordReset:Provider deve ser smtp ou brevo.");
+                throw new InvalidOperationException("Email:PasswordReset:Provider deve ser mailjet, brevo ou smtp.");
         }
 
         services.AddSingleton<IPasswordResetEmailQueue, PasswordResetEmailQueue>();
@@ -123,5 +117,20 @@ public static class DependencyInjection
         services.AddScoped<BaseBiblicaV2Importer>();
 
         return services;
+    }
+
+    private static void AddEmailHttpClient<TSender>(IServiceCollection services)
+        where TSender : class, IPasswordResetEmailSender
+    {
+        services.AddHttpClient<IPasswordResetEmailSender, TSender>(client =>
+            {
+                client.Timeout = Timeout.InfiniteTimeSpan;
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false
+            })
+            .RemoveAllLoggers();
     }
 }

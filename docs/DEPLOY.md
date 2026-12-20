@@ -59,9 +59,45 @@ Variaveis esperadas:
 
 A API aceita `PORT`, `ASPNETCORE_URLS` ou `urls` e deve escutar em `0.0.0.0:{PORT}` em producao.
 
-## Recuperação de senha — Entrega 2.3.2
+## Recuperação de senha — Entrega 2.3.2.1
 
-O backend seleciona o transporte por `Email__PasswordReset__Provider`. O valor padrão `smtp` preserva configurações existentes. O Render Free bloqueia as portas SMTP 25, 465 e 587. Para um piloto autorizado do Brevo via HTTPS, configure no backend:
+O backend seleciona um único transporte por `Email__PasswordReset__Provider`. O padrão é `mailjet`. Configurações legadas que dependiam do SMTP implícito precisam selecionar `smtp` explicitamente. O valor `brevo` também exige seleção explícita. O Render Free bloqueia as portas SMTP 25, 465 e 587.
+
+### Mailjet Free — piloto prioritário
+
+Em um futuro piloto autorizado, configure no backend:
+
+```dotenv
+Email__PasswordReset__Provider=mailjet
+FRONTEND_BASE_URL=https://seu-app.vercel.app
+Email__Mailjet__ApiKey=<secret>
+Email__Mailjet__SecretKey=<secret>
+Email__Mailjet__FromAddress=<remetente-verificado-no-Mailjet>
+Email__Mailjet__FromName="Serviço da Palavra — Sentinelas da Manhã"
+Email__Mailjet__TimeoutSeconds=10
+```
+
+As duas chaves, o endereço e o nome de exibição são obrigatórios. Use a origem HTTPS do frontend, sem caminho, query, fragmento ou credenciais. `Email__PasswordReset__FrontendBaseUrl` tem precedência sobre `FRONTEND_BASE_URL`. O timeout cobre a tentativa HTTP completa, com duração de 1 a 60 segundos. Guarde as chaves exclusivamente no backend. O Send API v3.1 recebe uma mensagem por chamada, com HTML e texto simples e `TrackOpens` e `TrackClicks` definidos como `disabled`. [Autenticação](https://dev.mailjet.com/docs/email-api/email-api-overview/authentication) · [Propriedades da API](https://dev.mailjet.com/docs/email-api/send-api-v3/send-api-v3-to-31)
+
+Para o piloto, use o plano Free sem cadastrar cartão. Verifique um endereço de remetente sob controle do proprietário em Senders & Domains pelo link de confirmação do Mailjet. A verificação individual permite operar sem domínio próprio, mas remetentes de Gmail, Outlook e outros serviços gratuitos podem ter mensagens rejeitadas ou classificadas como spam porque o proprietário não controla a autenticação DNS do domínio. Contas novas também podem ter limites adicionais de envio. Em caixas externas autorizadas, verifique a entrega e o conteúdo original, incluindo as duas partes MIME, o link direto e a ausência de pixels ou outros recursos de rastreamento. A ausência de rastreamento depende dessa evidência. [Validação do remetente](https://documentation.mailjet.com/hc/en-us/articles/360042759253-How-to-add-a-sender-address) · [Restrições de conta](https://documentation.mailjet.com/hc/en-us/articles/360042624754-Blocked-or-Limited-Account-Reasons-and-How-to-Restore-Full-Functionality)
+
+O HTTP 200 precisa conter um único resultado com `Status: success` e a identificação da mensagem do destinatário solicitado. Erros individuais são classificados pelo respectivo `StatusCode`, inclusive quando o status HTTP externo é 200. O `429` documentado corresponde a limitação de chamadas. Os limites de mensagens do Free podem resultar em aceitação e enfileiramento pelo provedor. As categorias `TimedOut`, `InvalidResponse` e falhas de rede ou servidor podem envolver aceitação incerta. Cada tentativa usa um único provedor. [Resposta da API](https://dev.mailjet.com/docs/email-api/getting-started/send-first-email) · [Erros](https://dev.mailjet.com/docs/email-api/send-api-v31/send-api-errors) · [Rate limits](https://dev.mailjet.com/docs/email-api/email-api-overview/rate-limits)
+
+#### Cotas gratuitas e Entrega 2.3.3
+
+Em 20/12/2026, o Free oferece 200 e-mails por dia, 6.000 por mês e até 1.000 contatos armazenados. O excedente diário pode permanecer na fila do Mailjet por até três dias, com entrega posterior quando houver capacidade. O link de recuperação pode chegar expirado. O limite mensal também se aplica, e o excedente de contatos pode bloquear envios. [Cotas Free](https://documentation.mailjet.com/hc/en-us/articles/19154256993051-Understanding-Mailjet-Free-Plan-Limits) · [Preços](https://www.mailjet.com/pricing/)
+
+Para a Entrega 2.3.3, planejar:
+
+- reservar atomicamente a cota diária e mensal antes de despachar ao Mailjet, com margem abaixo das franquias e contadores persistentes entre reinícios e envios concorrentes;
+- contabilizar aceitação conhecida e incerta conservadoramente, reconciliar com o estado no provedor e confirmar as janelas de reinício das cotas no piloto;
+- contabilizar outros envios da mesma conta, manter o limite de contatos e tratar bloqueios operacionais. Preferir uso exclusivo para facilitar a reconciliação;
+- expirar pedidos pendentes e limitar despacho à janela útil do token. Evitar retentativas de resultado incerto sem reconciliação e respeitar `RetryAfter` quando informado;
+- manter resposta pública genérica ao atingir os limites. Validar saturação, restart e concorrência em ambiente isolado.
+
+### Brevo
+
+Para selecionar o adaptador anterior em um piloto autorizado, configure:
 
 ```dotenv
 Email__PasswordReset__Provider=brevo
@@ -75,7 +111,9 @@ Email__Brevo__TimeoutSeconds=10
 
 Use a origem HTTPS do frontend, sem caminho, query, fragmento ou credenciais. `Email__PasswordReset__FrontendBaseUrl` tem precedência sobre `FRONTEND_BASE_URL`. Remetente, nome de exibição e chave são obrigatórios com Brevo. O timeout vale para a tentativa HTTP completa e aceita de 1 a 60 segundos. Os formatos `html` e `text` enviam uma versão por chamada, conforme o contrato do corpo inline do Brevo. Guarde a chave como segredo do backend.
 
-Antes de aprovar o piloto, valide o remetente e a ativação transacional no Brevo. Confirme a entrega para destinatários externos em caixas de teste autorizadas e inspecione a mensagem original para verificar o link direto e a ausência de pixel. O adaptador não insere recursos de rastreamento e solicita ausência de consentimento e remoção do pixel. O Brevo documenta que o Free ignora `removeTrackingPixel` e pode registrar aberturas agregadas. Se houver pixel ou link de rastreamento na mensagem entregue, use a alternativa Mailjet para a próxima validação. [Integração Brevo](https://developers.brevo.com/docs/send-a-transactional-email) · [Remoção de pixel](https://developers.brevo.com/changelog/2026/10/29) · [Controles do Mailjet](https://dev.mailjet.com/docs/email-api/send-api-v3/send-api-v3-to-31)
+O Brevo documenta que o Free ignora `removeTrackingPixel` e pode registrar aberturas agregadas. Por essa limitação, o Mailjet foi priorizado para validação. [Integração Brevo](https://developers.brevo.com/docs/send-a-transactional-email) · [Remoção de pixel](https://developers.brevo.com/changelog/2026/10/29)
+
+### Contrato de recuperação e operação
 
 O link compatível com o frontend atual continua sendo:
 
