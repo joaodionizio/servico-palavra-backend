@@ -214,6 +214,21 @@ builder.Services.ConfigureApplicationCookie(options =>
         : CookieSecurePolicy.Always;
     options.ExpireTimeSpan = TimeSpan.FromHours(4);
     options.SlidingExpiration = true;
+    var validateIdentityPrincipal = options.Events.OnValidatePrincipal;
+    // Validate the native Identity stamp on every authenticated request.
+    // Avoid rebuilding or renewing the ticket on every validation.
+    options.Events.OnValidatePrincipal = async context =>
+    {
+        var signIn = context.HttpContext.RequestServices.GetRequiredService<SignInManager<ApplicationUser>>();
+        var user = await signIn.ValidateSecurityStampAsync(context.Principal);
+        if (user is null || !user.Ativo)
+        {
+            context.RejectPrincipal();
+            return;
+        }
+        // Retain Identity's periodic claims refresh and normal ticket behavior.
+        await validateIdentityPrincipal(context);
+    };
     options.Events.OnRedirectToLogin = context =>
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -274,6 +289,10 @@ app.Use(async (context, next) =>
     context.Response.Headers.TryAdd("Referrer-Policy", "no-referrer");
     context.Response.Headers.TryAdd("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     context.Response.Headers.TryAdd("X-Frame-Options", "DENY");
+    if (context.Request.Path.StartsWithSegments("/api/auth/password", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.Headers.CacheControl = "no-store";
+    }
     await next();
 });
 

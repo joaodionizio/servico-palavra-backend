@@ -29,7 +29,7 @@ public sealed class SmtpPasswordResetEmailSender : IPasswordResetEmailSender
         var host = Read("Email:Smtp:Host", "SMTP_HOST");
         var fromAddress = Read("Email:Smtp:FromAddress", "SMTP_FROM_ADDRESS");
 
-        if (string.IsNullOrWhiteSpace(frontendBaseUrl)
+        if (!PasswordResetLinkBuilder.IsValidOrigin(frontendBaseUrl)
             || string.IsNullOrWhiteSpace(host)
             || string.IsNullOrWhiteSpace(fromAddress))
         {

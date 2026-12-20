@@ -25,7 +25,7 @@ public sealed class BrevoPasswordResetEmailTests
     private const string Origin = "https://servico-teste.vercel.app";
     private const string MessageId = "fake-provider-message-id";
     private static readonly Guid UserId = Guid.Parse("333bbefb-61ee-4ca6-aa67-f05cc248ab4a");
-    private static readonly string ResetUrl = $"{Origin}/redefinir-senha?userId={UserId}&token={Token}";
+    private static readonly string ResetUrl = $"{Origin}/redefinir-senha#userId={UserId}&token={Token}";
     private static readonly DateTimeOffset Now = new(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
 
     [Theory]

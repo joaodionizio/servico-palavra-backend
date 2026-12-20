@@ -14,15 +14,18 @@ public sealed class AuthService : IAuthService
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly IPasswordResetEmailQueue _passwordResetEmailQueue;
+    private readonly IPasswordResetExecutor _passwordResetExecutor;
 
     public AuthService(
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
-        IPasswordResetEmailQueue passwordResetEmailQueue)
+        IPasswordResetEmailQueue passwordResetEmailQueue,
+        IPasswordResetExecutor passwordResetExecutor)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _passwordResetEmailQueue = passwordResetEmailQueue;
+        _passwordResetExecutor = passwordResetExecutor;
     }
 
     public async Task<AuthResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
@@ -126,7 +129,7 @@ public sealed class AuthService : IAuthService
             throw new AppException(InvalidResetLinkMessage);
         }
 
-        var result = await _userManager.ResetPasswordAsync(usuario, token, request.NovaSenha);
+        var result = await _passwordResetExecutor.ResetAsync(usuario, token, request.NovaSenha, cancellationToken);
         if (result.Succeeded)
         {
             return;

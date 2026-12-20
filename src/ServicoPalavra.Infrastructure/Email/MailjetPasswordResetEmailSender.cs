@@ -206,15 +206,14 @@ internal sealed class MailjetPasswordResetEmailSender(
         if (!IsValidCredential(key) || key.Contains(':') || !IsValidCredential(secret)
             || !MailAddress.TryCreate(address, out var sender) || sender.Address != address
             || string.IsNullOrEmpty(name) || name.Any(char.IsControl)
-            || !Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps
-            || string.IsNullOrEmpty(uri.Host) || uri.UserInfo.Length != 0 || uri.PathAndQuery != "/" || uri.Fragment.Length != 0
+            || !PasswordResetLinkBuilder.IsValidOrigin(origin)
             || !int.TryParse(section["TimeoutSeconds"] ?? "10", NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
             || seconds is < 1 or > 60)
         {
             throw new PasswordResetEmailException(PasswordResetEmailFailure.InvalidConfiguration);
         }
 
-        return new Settings(key, secret, address, name, uri.GetLeftPart(UriPartial.Authority), TimeSpan.FromSeconds(seconds));
+        return new Settings(key, secret, address, name, new Uri(origin!).GetLeftPart(UriPartial.Authority), TimeSpan.FromSeconds(seconds));
     }
 
     private static bool IsValidCredential([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? value) =>

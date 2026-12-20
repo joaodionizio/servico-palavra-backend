@@ -24,11 +24,15 @@ public sealed class RequestTimingMiddleware
     {
         var stopwatch = Stopwatch.StartNew();
 
-        context.Response.OnStarting(() =>
+        // Recovery timing can disclose account existence to a remote caller.
+        if (!context.Request.Path.StartsWithSegments("/api/auth/password", StringComparison.OrdinalIgnoreCase))
         {
-            context.Response.Headers["Server-Timing"] = $"app;dur={stopwatch.Elapsed.TotalMilliseconds:0.0}";
-            return Task.CompletedTask;
-        });
+            context.Response.OnStarting(() =>
+            {
+                context.Response.Headers["Server-Timing"] = $"app;dur={stopwatch.Elapsed.TotalMilliseconds:0.0}";
+                return Task.CompletedTask;
+            });
+        }
 
         await _next(context);
         stopwatch.Stop();

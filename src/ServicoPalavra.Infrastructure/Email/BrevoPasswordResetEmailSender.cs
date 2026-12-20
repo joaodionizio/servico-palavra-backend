@@ -152,8 +152,7 @@ internal sealed class BrevoPasswordResetEmailSender(
         if (string.IsNullOrEmpty(key) || key.Any(character => character is < '!' or > '~')
             || !MailAddress.TryCreate(address, out var sender) || sender.Address != address
             || string.IsNullOrEmpty(name) || name.Any(char.IsControl)
-            || !Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps
-            || string.IsNullOrEmpty(uri.Host) || uri.UserInfo.Length != 0 || uri.PathAndQuery != "/" || uri.Fragment.Length != 0
+            || !PasswordResetLinkBuilder.IsValidOrigin(origin)
             || format is not ("html" or "text")
             || !int.TryParse(section["TimeoutSeconds"] ?? "10", NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
             || seconds is < 1 or > 60)
@@ -161,7 +160,7 @@ internal sealed class BrevoPasswordResetEmailSender(
             throw new PasswordResetEmailException(PasswordResetEmailFailure.InvalidConfiguration);
         }
 
-        return new Settings(key, address, name, uri.GetLeftPart(UriPartial.Authority), format == "text", TimeSpan.FromSeconds(seconds));
+        return new Settings(key, address, name, new Uri(origin!).GetLeftPart(UriPartial.Authority), format == "text", TimeSpan.FromSeconds(seconds));
     }
 
     private sealed record Settings(

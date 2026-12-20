@@ -521,7 +521,7 @@ public sealed class PasswordResetEmailQueueTests
                 ["Email:PasswordReset:Queue:HmacKey"] = new string('c', 64),
                 ["Email:PasswordReset:Queue:DailyLimit"] = _daily.ToString(),
                 ["Email:PasswordReset:Queue:MonthlyLimit"] = _monthly.ToString(),
-                ["FRONTEND_BASE_URL"] = "https://recovery.example.invalid",
+                ["FRONTEND_BASE_URL"] = "https://recovery.vercel.app",
                 ["Email:Mailjet:ApiKey"] = "fake-mailjet-key",
                 ["Email:Mailjet:SecretKey"] = "fake-mailjet-secret",
                 ["Email:Mailjet:FromAddress"] = "sender@example.invalid",

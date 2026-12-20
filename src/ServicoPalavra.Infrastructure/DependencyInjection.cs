@@ -114,6 +114,7 @@ public static class DependencyInjection
         services.AddSingleton<PasswordResetQueueOptions>();
         services.AddSingleton<PasswordResetQueueSignal>();
         services.AddScoped<PasswordResetEmailQueue>();
+        services.AddScoped<IPasswordResetExecutor, PasswordResetExecutor>();
         services.AddScoped<IPasswordResetEmailQueue>(sp => sp.GetRequiredService<PasswordResetEmailQueue>());
         services.AddScoped<PasswordResetEmailProcessor>();
         services.AddHostedService<PasswordResetEmailWorker>();

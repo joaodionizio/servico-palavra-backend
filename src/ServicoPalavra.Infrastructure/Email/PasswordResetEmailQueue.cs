@@ -49,6 +49,14 @@ public sealed class PasswordResetEmailQueue(
             await db.ExecuteInTransactionAsync(async () =>
             {
                 await LockAsync(cancellationToken);
+                // A request may have read the account before a concurrent reset committed.
+                var current = await db.Users.AsNoTracking().Where(user => user.NormalizedEmail == normalizedEmail)
+                    .Select(user => new { user.Id, user.Ativo, user.SecurityStamp }).SingleOrDefaultAsync(cancellationToken);
+                if (current is null || current.Id != userId || !current.Ativo || current.SecurityStamp != securityStamp)
+                {
+                    userId = null;
+                    stamp = null;
+                }
                 var now = Now;
                 var cutoff = now - options.Cooldown;
                 var requestId = Guid.NewGuid();
