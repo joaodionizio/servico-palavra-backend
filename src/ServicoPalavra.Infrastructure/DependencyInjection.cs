@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using ServicoPalavra.Application.Common;
 using ServicoPalavra.Application.Abstractions;
 using ServicoPalavra.Application.Auth;
 using ServicoPalavra.Infrastructure.Email;
@@ -84,6 +86,7 @@ public static class DependencyInjection
             services.AddHostedService<DataProtectionKeyStoreInitializer>();
         }
 
+        services.AddSingleton(sp => MaintenanceSettings.Read(configuration, sp.GetService<IHostEnvironment>()?.IsProduction() == true));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<ICalendarClock, CalendarClock>();
         services.AddSingleton<ICalendarSimulationProtector, CalendarSimulationProtector>();
@@ -95,6 +98,7 @@ public static class DependencyInjection
         services.AddScoped<IProgressoRepository, ProgressoRepository>();
         services.AddScoped<IPlanoBiblicoRepository, PlanoBiblicoRepository>();
         services.AddScoped<IDashboardReadRepository, DashboardReadRepository>();
+        services.AddSingleton(new PasswordRecoveryAvailability(false));
         services.AddScoped<IPasswordResetEmailSender, SmtpPasswordResetEmailSender>();
         services.AddSingleton<IPasswordResetEmailQueue, PasswordResetEmailQueue>();
         services.AddHostedService<PasswordResetEmailWorker>();

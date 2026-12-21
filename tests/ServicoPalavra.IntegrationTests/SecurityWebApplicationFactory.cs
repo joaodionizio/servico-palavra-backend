@@ -15,6 +15,8 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
     private readonly string _connectionString;
     private readonly IInterceptor[] _interceptors;
 
+    internal bool RecoveryEnabled { get; init; } = true;
+
     public CapturingPasswordResetEmailSender PasswordResetEmailSender { get; } = new();
     public DashboardCommandCounterInterceptor DashboardCommandCounter { get; } = new();
 
@@ -43,6 +45,7 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
         {
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Maintenance:Mode"] = "open",
                 ["DATABASE_PROVIDER"] = _databaseProvider,
                 ["ConnectionStrings:DefaultConnection"] = _connectionString,
                 ["INITIAL_ADMIN_EMAIL"] = "admin@tests.local",
@@ -52,6 +55,11 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
         });
         builder.ConfigureServices(services =>
         {
+            if (RecoveryEnabled)
+            {
+                services.RemoveAll<PasswordRecoveryAvailability>();
+                services.AddSingleton(new PasswordRecoveryAvailability(true));
+            }
             services.RemoveAll<IPasswordResetEmailSender>();
             services.AddSingleton<IPasswordResetEmailSender>(PasswordResetEmailSender);
             services.AddSingleton<IInterceptor>(DashboardCommandCounter);

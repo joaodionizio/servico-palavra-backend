@@ -49,7 +49,7 @@ Consulte os detalhes e limites em [Arquitetura](docs/ARCHITECTURE.md), [Plano b�
 
 ## Executar localmente
 
-Pré-requisitos: **SDK .NET 10.0.404** (veja `global.json`) e Git. Execute os comandos a partir da raiz do repositório.
+Pré-requisitos: **SDK .NET 10.0.405** (veja `global.json`) e Git. Execute os comandos a partir da raiz do repositório.
 
 ```bash
 git clone https://github.com/joaodionizio/servico-palavra-backend.git

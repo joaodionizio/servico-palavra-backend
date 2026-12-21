@@ -17,7 +17,7 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
     public DashboardPerformanceTests(SecurityWebApplicationFactory factory) => _factory = factory;
 
     [Fact]
-    public async Task Dashboard_without_active_plan_uses_exactly_four_read_commands()
+    public async Task Dashboard_without_active_plan_uses_four_read_commands_plus_session_validation()
     {
         var (client, _) = await RegisterUserAsync();
 
@@ -25,14 +25,14 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
 
         var response = await client.GetAsync("/api/dashboard/me");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(4, _factory.DashboardCommandCounter.Count);
+        Assert.Equal(5, _factory.DashboardCommandCounter.Count);
     }
 
     [Theory]
     [InlineData(0, false)]
     [InlineData(-5, false)]
     [InlineData(-5, true)]
-    public async Task Dashboard_with_an_active_plan_uses_five_read_commands_even_when_overdue_or_completed(int daysFromToday, bool complete)
+    public async Task Dashboard_with_an_active_plan_uses_five_read_commands_plus_session_validation(int daysFromToday, bool complete)
     {
         var (client, userId) = await RegisterUserAsync();
         var planId = Guid.NewGuid();
@@ -86,7 +86,7 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
 
         var response = await client.GetAsync("/api/dashboard/me");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(5, _factory.DashboardCommandCounter.Count);
+        Assert.Equal(6, _factory.DashboardCommandCounter.Count);
 
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var data = document.RootElement.GetProperty("data");
