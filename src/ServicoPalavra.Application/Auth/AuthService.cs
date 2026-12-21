@@ -14,15 +14,21 @@ public sealed class AuthService : IAuthService
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly IPasswordResetEmailQueue _passwordResetEmailQueue;
+    private readonly PasswordRecoveryAvailability _recovery;
+    private readonly MaintenanceSettings _maintenance;
 
     public AuthService(
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
-        IPasswordResetEmailQueue passwordResetEmailQueue)
+        IPasswordResetEmailQueue passwordResetEmailQueue,
+        PasswordRecoveryAvailability recovery,
+        MaintenanceSettings maintenance)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _passwordResetEmailQueue = passwordResetEmailQueue;
+        _recovery = recovery;
+        _maintenance = maintenance;
     }
 
     public async Task<AuthResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
@@ -85,6 +91,7 @@ public sealed class AuthService : IAuthService
 
     public async Task RequestPasswordResetAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default)
     {
+        EnsurePasswordRecoveryAvailable();
         var email = request.Email.Trim().ToLowerInvariant();
         if (!new EmailAddressAttribute().IsValid(email))
         {
@@ -109,6 +116,7 @@ public sealed class AuthService : IAuthService
 
     public async Task ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default)
     {
+        EnsurePasswordRecoveryAvailable();
         if (request.UserId == Guid.Empty || string.IsNullOrWhiteSpace(request.Token))
         {
             throw new AppException(InvalidResetLinkMessage);
@@ -147,6 +155,12 @@ public sealed class AuthService : IAuthService
         }
 
         throw new AppException(InvalidResetLinkMessage);
+    }
+
+    private void EnsurePasswordRecoveryAvailable()
+    {
+        if (!_recovery.Enabled || _maintenance.Mode != MaintenanceMode.Open)
+            throw new AppException("Recuperacao de senha temporariamente indisponivel.", 503);
     }
 
     public Task LogoutAsync() => _signInManager.SignOutAsync();

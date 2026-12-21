@@ -97,12 +97,14 @@ Ao criar plano:
 
 Ao alterar plano:
 
-- `ContinuarDeOndeParei`: inicia em `UltimaOrdemConcluida + 1`;
-- `RecomecarDoInicio`: inicia em `Ordem = 1`;
+- `ContinuarDeOndeParei` começa na primeira ocorrência pendente da sequência pastoral. Usa `Ordem` e `BaseBiblicaId` para reaproveitar conclusões do plano ativo e dos antecessores do mesmo ciclo. Uma desmarcação registrada no plano mais recente reabre aquela ocorrência.
+- `RecomecarDoInicio` inicia na ordem 1 e abre um novo ciclo.
 - o plano ativo anterior e marcado como `Substituido`;
 - um novo plano ativo e criado;
 - o historico e preservado;
 - a operacao roda em transacao.
+
+Mudar a duração redistribui os capítulos pendentes pelo novo número de dias, preservando a sequência pastoral. Os planos substituídos mantêm suas próprias conclusões para consulta. Um salmo paralelo é reconhecido para continuidade quando o plano anterior tem `SalmoNumero` registrado.
 
 Existe apenas um plano ativo por usuario.
 
