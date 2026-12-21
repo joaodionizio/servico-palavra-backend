@@ -29,7 +29,8 @@ public sealed class PasswordResetEmailQueueTests
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Email:PasswordReset:Enabled"] = flag,
+            ["Maintenance:Mode"] = "open",
+                ["Email:PasswordReset:Enabled"] = flag,
             ["Email:PasswordReset:Queue:HmacKey"] = new string('c', 64)
         }).Build();
         Assert.Equal(expected, new PasswordResetQueueOptions(configuration).Enabled);
@@ -533,6 +534,7 @@ public sealed class PasswordResetEmailQueueTests
             {
                 ["DATABASE_PROVIDER"] = _postgres ? "postgresql" : "sqlite",
                 ["ConnectionStrings:DefaultConnection"] = ConnectionString,
+                ["Maintenance:Mode"] = "open",
                 ["Email:PasswordReset:Enabled"] = "true",
                 ["Email:PasswordReset:Queue:HmacKey"] = new string('c', 64),
                 ["Email:PasswordReset:Queue:DailyLimit"] = _daily.ToString(),

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Configuration;
+using ServicoPalavra.Application.Common;
 
 namespace ServicoPalavra.Infrastructure.Email;
 
@@ -8,9 +9,10 @@ public sealed class PasswordResetQueueOptions
 {
     private readonly byte[]? _key;
 
-    public PasswordResetQueueOptions(IConfiguration configuration)
+    public PasswordResetQueueOptions(IConfiguration configuration, MaintenanceSettings? maintenance = null)
     {
-        FeatureEnabled = bool.TryParse(configuration["Email:PasswordReset:Enabled"], out var enabled) && enabled;
+        FeatureEnabled = (maintenance ?? MaintenanceSettings.Read(configuration)).Mode == MaintenanceMode.Open
+            && bool.TryParse(configuration["Email:PasswordReset:Enabled"], out var enabled) && enabled;
         var section = configuration.GetSection("Email:PasswordReset:Queue");
         var key = section["HmacKey"];
         if (key is { Length: 64 } && key.All(Uri.IsHexDigit)

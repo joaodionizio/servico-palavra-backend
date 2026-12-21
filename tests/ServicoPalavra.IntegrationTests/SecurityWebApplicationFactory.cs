@@ -53,6 +53,7 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
         {
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Maintenance:Mode"] = "open",
                 ["DATABASE_PROVIDER"] = _databaseProvider,
                 ["ConnectionStrings:DefaultConnection"] = _connectionString,
                 ["INITIAL_ADMIN_EMAIL"] = "admin@tests.local",

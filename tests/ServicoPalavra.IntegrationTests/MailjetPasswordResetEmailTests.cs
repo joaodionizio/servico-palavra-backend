@@ -364,6 +364,7 @@ public sealed class MailjetPasswordResetEmailTests
                 ["FRONTEND_BASE_URL"] = Origin,
                 ["DATABASE_PROVIDER"] = "sqlite",
                 ["ConnectionStrings:DefaultConnection"] = $"Data Source={_dbPath};Pooling=False",
+                ["Maintenance:Mode"] = "open",
                 ["Email:PasswordReset:Enabled"] = "true",
                 ["Email:PasswordReset:Queue:HmacKey"] = new string('a', 64),
                 ["Email:Mailjet:ApiKey"] = ApiKey,
