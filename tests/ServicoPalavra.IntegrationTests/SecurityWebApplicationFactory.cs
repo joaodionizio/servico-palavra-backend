@@ -1,10 +1,15 @@
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ServicoPalavra.Application.Auth;
+using ServicoPalavra.Infrastructure.Email;
+using Microsoft.Extensions.Hosting;
 
 namespace ServicoPalavra.IntegrationTests;
 
@@ -14,6 +19,11 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
     private readonly string _databaseProvider;
     private readonly string _connectionString;
     private readonly IInterceptor[] _interceptors;
+
+    internal bool LegacyStampValidation { get; init; }
+    internal bool RecoveryEnabled { get; init; } = true;
+    internal bool DisableEmailWorker { get; init; }
+    internal HttpMessageHandler? SimulatedMailjet { get; init; }
 
     public CapturingPasswordResetEmailSender PasswordResetEmailSender { get; } = new();
     public DashboardCommandCounterInterceptor DashboardCommandCounter { get; } = new();
@@ -43,17 +53,44 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
         {
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Maintenance:Mode"] = "open",
                 ["DATABASE_PROVIDER"] = _databaseProvider,
                 ["ConnectionStrings:DefaultConnection"] = _connectionString,
                 ["INITIAL_ADMIN_EMAIL"] = "admin@tests.local",
                 ["INITIAL_ADMIN_PASSWORD"] = "Admin12",
-                ["INITIAL_ADMIN_NAME"] = "Admin Tests"
+                ["INITIAL_ADMIN_NAME"] = "Admin Tests",
+                ["Email:PasswordReset:Enabled"] = RecoveryEnabled.ToString(),
+                ["Email:PasswordReset:Queue:HmacKey"] = new string('a', 64),
+                ["Email:PasswordReset:Provider"] = "mailjet",
+                ["Email:Mailjet:ApiKey"] = "fake-api-key",
+                ["Email:Mailjet:SecretKey"] = "fake-secret-key",
+                ["Email:Mailjet:FromAddress"] = "sender@example.invalid",
+                ["Email:Mailjet:FromName"] = "Serviço da Palavra — Sentinelas da Manhã",
+                ["FRONTEND_BASE_URL"] = "https://test-app.vercel.app"
             });
         });
         builder.ConfigureServices(services =>
         {
-            services.RemoveAll<IPasswordResetEmailSender>();
-            services.AddSingleton<IPasswordResetEmailSender>(PasswordResetEmailSender);
+            if (DisableEmailWorker)
+            {
+                var workers = services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
+                    && descriptor.ImplementationType == typeof(PasswordResetEmailWorker)).ToArray();
+                foreach (var worker in workers) services.Remove(worker);
+            }
+            if (LegacyStampValidation)
+            {
+                services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme,
+                    options => options.Events.OnValidatePrincipal = SecurityStampValidator.ValidatePrincipalAsync);
+            }
+            if (SimulatedMailjet is { } mailjet)
+            {
+                services.AddHttpClient(nameof(IPasswordResetEmailSender)).ConfigurePrimaryHttpMessageHandler(() => mailjet);
+            }
+            else
+            {
+                services.RemoveAll<IPasswordResetEmailSender>();
+                services.AddSingleton<IPasswordResetEmailSender>(PasswordResetEmailSender);
+            }
             services.AddSingleton<IInterceptor>(DashboardCommandCounter);
             foreach (var interceptor in _interceptors)
             {

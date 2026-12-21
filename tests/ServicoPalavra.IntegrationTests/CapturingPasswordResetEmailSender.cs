@@ -19,7 +19,7 @@ public sealed class CapturingPasswordResetEmailSender : IPasswordResetEmailSende
 
     public Task Started => _startedGate?.Task ?? Task.CompletedTask;
 
-    public async Task SendPasswordResetAsync(
+    public async Task<PasswordResetEmailAcceptance> SendPasswordResetAsync(
         string email,
         string nome,
         Guid userId,
@@ -35,6 +35,8 @@ public sealed class CapturingPasswordResetEmailSender : IPasswordResetEmailSende
         {
             await releaseGate.Task.WaitAsync(cancellationToken);
         }
+
+        return new PasswordResetEmailAcceptance();
     }
 
     public void Block()

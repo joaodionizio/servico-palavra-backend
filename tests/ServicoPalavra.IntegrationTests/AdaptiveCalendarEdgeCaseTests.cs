@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using ServicoPalavra.Application.Abstractions;
 using ServicoPalavra.Application.PlanosBiblicos;
@@ -11,72 +12,129 @@ public sealed class AdaptiveCalendarEdgeCaseTests : IDisposable
 {
     private readonly string _databasePath = Path.Combine(Path.GetTempPath(), $"servico-palavra-calendar-edge-{Guid.NewGuid():N}.db");
 
+    private static readonly DateOnly Today = new(2026, 12, 31);
+    private static readonly DateTimeOffset Now = new(2027, 1, 1, 2, 59, 59, TimeSpan.Zero);
+
     [Fact]
-    public async Task Future_duplicate_pending_dates_are_repaired_even_when_none_is_late()
+    public async Task Voluntary_adjustment_reports_integrity_issues_and_skips_completed_dates_across_year_boundary()
     {
         await using var db = await CreateDbAsync();
-        var today = new DateOnly(2026, 10, 29);
-        var seeded = await SeedAsync(db, today, [
-            new DateOnly(2026, 11, 1),
-            new DateOnly(2026, 11, 1)
-        ]);
-        var clock = new FixedCalendarClock(today);
+        var dates = new DateOnly?[] { null, Today.AddDays(1), Today, Today.AddDays(1), Today.AddDays(6) };
+        var seeded = await SeedAsync(db, Today, dates, completedDayNumbers: [2, 5], end: Today.AddDays(20));
+        var calendar = CreateCalendar(db);
+
+        var simulation = await calendar.SimularAsync(seeded.UserId, seeded.PlanId);
+        Assert.True(simulation.TemAlteracoes);
+        Assert.Equal(0, simulation.Situacao.DiasEmAtraso);
+        Assert.Equal(3, simulation.Situacao.LeiturasPendentes);
+        Assert.Equal(new CalendarioDiagnosticoResponse(1, 0, 1, true), simulation.Situacao.Diagnostico);
+        Assert.Equal(Today.AddDays(6), simulation.DataFimEstimada);
+        Assert.Equal(dates, await ReadDatesAsync(db, seeded.PlanId));
+        Assert.Empty(db.ChangeTracker.Entries());
+
+        var confirmation = await calendar.ConfirmarAsync(seeded.UserId, seeded.PlanId, simulation.TokenSimulacao!);
+
+        Assert.Equal(3, confirmation.DiasReajustados);
+        Assert.Equal(simulation.DataFimEstimada, confirmation.DataFimPrevista);
+        Assert.Equal(new DateOnly?[] { Today, Today.AddDays(1), Today.AddDays(2), Today.AddDays(3), Today.AddDays(6) },
+            await ReadDatesAsync(db, seeded.PlanId));
+        var persisted = await db.PlanosBiblicosUsuario.AsNoTracking().SingleAsync();
+        Assert.Equal(Today, persisted.DataInicio);
+        Assert.Equal(simulation.DataFimEstimada, persisted.DataFimPrevista);
+    }
+
+    [Fact]
+    public async Task Future_duplicate_pending_dates_are_reported_separately_from_overdue_readings()
+    {
+        await using var db = await CreateDbAsync();
+        var dates = new DateOnly?[] { Today.AddDays(2), Today.AddDays(2) };
+        var seeded = await SeedAsync(db, Today, dates);
+        var calendar = CreateCalendar(db);
+
+        var simulation = await calendar.SimularAsync(seeded.UserId, seeded.PlanId);
+
+        Assert.Equal(0, simulation.Situacao.DiasEmAtraso);
+        Assert.Equal(1, simulation.Situacao.Diagnostico.DatasPendentesDuplicadas);
+        Assert.True(simulation.TemAlteracoes);
+        Assert.Equal(Today.AddDays(1), simulation.DataFimEstimada);
+        Assert.Equal(dates, await ReadDatesAsync(db, seeded.PlanId));
+    }
+
+    [Fact]
+    public async Task Overdue_count_agrees_across_reads_even_with_duplicate_null_and_colliding_dates()
+    {
+        await using var db = await CreateDbAsync();
+        var yesterday = Today.AddDays(-1);
+        DateOnly?[] dates = [yesterday, yesterday, null, yesterday, Today];
+        var seeded = await SeedAsync(db, Today, dates, completedDayNumbers: [4], end: Today.AddDays(4));
+        var calendar = CreateCalendar(db);
         var repository = new PlanoBiblicoRepository(db);
-        var calendar = new PlanoBiblicoCalendarService(repository, db, clock);
 
-        var changed = await calendar.RealignForReadAsync(seeded.UserId, seeded.PlanId);
+        var active = await repository.GetAtivoComAtrasosAsync(seeded.UserId, Today, default);
+        var dashboard = await new DashboardReadRepository(db).GetMeAsync(seeded.UserId, Today);
+        var status = await calendar.GetSituacaoAsync(seeded.UserId, seeded.PlanId);
 
-        Assert.True(changed);
-        db.ChangeTracker.Clear();
-        var days = await db.PlanosBiblicosDias
-            .AsNoTracking()
-            .Where(x => x.PlanoBiblicoUsuarioId == seeded.PlanId)
-            .OrderBy(x => x.DiaNumero)
-            .ToListAsync();
+        Assert.Equal(2, status.DiasEmAtraso);
+        Assert.Equal(status.DiasEmAtraso, active!.Value.DiasEmAtraso);
+        Assert.Equal(new CalendarioAtrasosResumoResponse(Today, 2), dashboard.PlanoBiblicoAtivo!.CalendarioAtrasos);
+        Assert.Equal(1, dashboard.LeituraHoje!.DiaNumero);
+        Assert.Equal(new CalendarioDiagnosticoResponse(1, 1, 1, true), status.Diagnostico);
+        Assert.Equal(dates, await ReadDatesAsync(db, seeded.PlanId));
+    }
 
-        Assert.Equal(today, days[0].DataPrevista);
-        Assert.Equal(today.AddDays(1), days[1].DataPrevista);
-        Assert.Equal(2, days.Select(x => x.DataPrevista).Distinct().Count());
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Calendar_without_changes_or_pending_days_has_no_confirmation_token(bool completed)
+    {
+        await using var db = await CreateDbAsync();
+        var dates = new DateOnly?[] { Today, Today.AddDays(1) };
+        var end = completed ? Today.AddDays(4) : Today.AddDays(1);
+        var seeded = await SeedAsync(db, Today, dates, completed ? [1, 2] : [], end);
+        var calendar = CreateCalendar(db);
+
+        var simulation = await calendar.SimularAsync(seeded.UserId, seeded.PlanId);
+
+        Assert.Equal(0, simulation.Situacao.DiasEmAtraso);
+        Assert.Equal(completed ? 0 : 2, simulation.Situacao.LeiturasPendentes);
+        Assert.Equal(completed, simulation.Situacao.Diagnostico.PrevisaoFimDivergente);
+        Assert.False(simulation.Situacao.PodeSimular);
+        Assert.False(simulation.TemAlteracoes);
+        Assert.Null(simulation.TokenSimulacao);
+        Assert.Equal(end, simulation.DataFimEstimada);
+        Assert.Equal(dates, await ReadDatesAsync(db, seeded.PlanId));
+        Assert.Equal(end, await db.PlanosBiblicosUsuario.Select(x => x.DataFimPrevista).SingleAsync());
     }
 
     [Fact]
-    public async Task Dashboard_flags_stale_pending_day_even_when_completed_reading_exists_today()
+    public async Task Confirmation_can_reconcile_only_the_forecast_when_dates_are_already_aligned()
     {
         await using var db = await CreateDbAsync();
-        var today = new DateOnly(2026, 10, 29);
-        var seeded = await SeedAsync(db, today, [
-            today,
-            today.AddDays(-1),
-            today.AddDays(1)
-        ], completedDayNumbers: [1]);
-        var dashboard = new DashboardReadRepository(db);
+        var dates = new DateOnly?[] { Today, Today.AddDays(1) };
+        var seeded = await SeedAsync(db, Today, dates, end: Today.AddDays(20));
+        var calendar = CreateCalendar(db);
 
-        var before = await dashboard.GetMeAsync(seeded.UserId, today);
+        var simulation = await calendar.SimularAsync(seeded.UserId, seeded.PlanId);
+        Assert.True(simulation.TemAlteracoes);
+        Assert.Equal(0, simulation.Situacao.DiasEmAtraso);
+        Assert.True(simulation.Situacao.Diagnostico.PrevisaoFimDivergente);
 
-        Assert.True(before.NeedsCalendarRealignment);
-        Assert.NotNull(before.Response.LeituraHoje);
-        Assert.Equal(today, before.Response.LeituraHoje!.DataPrevista);
-        Assert.True(before.Response.LeituraHoje.Concluido);
-
-        var calendar = new PlanoBiblicoCalendarService(
-            new PlanoBiblicoRepository(db),
-            db,
-            new FixedCalendarClock(today));
-        Assert.True(await calendar.RealignForReadAsync(seeded.UserId, seeded.PlanId));
-
-        db.ChangeTracker.Clear();
-        var after = await dashboard.GetMeAsync(seeded.UserId, today);
-        var days = await db.PlanosBiblicosDias
-            .AsNoTracking()
-            .Where(x => x.PlanoBiblicoUsuarioId == seeded.PlanId)
-            .OrderBy(x => x.DiaNumero)
-            .ToListAsync();
-
-        Assert.False(after.NeedsCalendarRealignment);
-        Assert.Equal(today, days[0].DataPrevista);
-        Assert.Equal(today.AddDays(1), days[1].DataPrevista);
-        Assert.Equal(today.AddDays(2), days[2].DataPrevista);
+        var result = await calendar.ConfirmarAsync(seeded.UserId, seeded.PlanId, simulation.TokenSimulacao!);
+        Assert.Equal(new CalendarioReajusteResponse(seeded.PlanId, Today.AddDays(1), 0), result);
+        Assert.Equal(dates, await ReadDatesAsync(db, seeded.PlanId));
+        Assert.Equal(Today.AddDays(1), await db.PlanosBiblicosUsuario.Select(x => x.DataFimPrevista).SingleAsync());
     }
+
+    private static PlanoBiblicoCalendarService CreateCalendar(AppDbContext db)
+    {
+        var repository = new PlanoBiblicoRepository(db);
+        return new PlanoBiblicoCalendarService(repository, db, new FixedClock(),
+            new PlanoBiblicoTransaction(repository, db), new TestProtector());
+    }
+
+    private static Task<DateOnly?[]> ReadDatesAsync(AppDbContext db, Guid planId) =>
+        db.PlanosBiblicosDias.AsNoTracking().Where(x => x.PlanoBiblicoUsuarioId == planId)
+            .OrderBy(x => x.DiaNumero).Select(x => x.DataPrevista).ToArrayAsync();
 
     public void Dispose()
     {
@@ -98,8 +156,9 @@ public sealed class AdaptiveCalendarEdgeCaseTests : IDisposable
     private static async Task<SeededPlan> SeedAsync(
         AppDbContext db,
         DateOnly today,
-        IReadOnlyList<DateOnly> dates,
-        IReadOnlyCollection<int>? completedDayNumbers = null)
+        IReadOnlyList<DateOnly?> dates,
+        IReadOnlyCollection<int>? completedDayNumbers = null,
+        DateOnly? end = null)
     {
         var userId = Guid.NewGuid();
         var planId = Guid.NewGuid();
@@ -127,7 +186,7 @@ public sealed class AdaptiveCalendarEdgeCaseTests : IDisposable
             DuracaoDias = dates.Count,
             DuracaoMeses = 1,
             DataInicio = today,
-            DataFimPrevista = dates.Max(),
+            DataFimPrevista = end ?? dates.Max() ?? today,
             Ativo = true,
             Status = StatusPlanoBiblico.Ativo,
             ModoCriacao = ModoCriacaoPlanoBiblico.NovoDoInicio,
@@ -181,9 +240,16 @@ public sealed class AdaptiveCalendarEdgeCaseTests : IDisposable
 
     private sealed record SeededPlan(Guid UserId, Guid PlanId);
 
-    private sealed class FixedCalendarClock(DateOnly today) : ICalendarClock
+    private sealed class FixedClock : ICalendarClock
     {
-        public DateTimeOffset UtcNow { get; } = new(2026, 10, 29, 15, 0, 0, TimeSpan.Zero);
-        public DateOnly Today { get; } = today;
+        public CalendarInstant GetCurrent() => new(Now, Today);
+    }
+
+    private sealed class TestProtector : ICalendarSimulationProtector
+    {
+        private readonly IDataProtector _protector = new EphemeralDataProtectionProvider().CreateProtector("calendar-tests");
+
+        public string Protect(string payload) => _protector.Protect(payload);
+        public string Unprotect(string token) => _protector.Unprotect(token);
     }
 }

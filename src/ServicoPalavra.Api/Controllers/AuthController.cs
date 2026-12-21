@@ -9,6 +9,7 @@ using ServicoPalavra.Application.Auth;
 namespace ServicoPalavra.Api.Controllers;
 
 [Route("api/auth")]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AuthController : ApiControllerBase
 {
     private const string ForgotPasswordResponse = "Se existir uma conta com esse e-mail, enviaremos as instrucoes de recuperacao.";

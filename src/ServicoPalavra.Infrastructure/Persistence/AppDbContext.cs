@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using ServicoPalavra.Application.Abstractions;
 using ServicoPalavra.Domain.Entities;
+using ServicoPalavra.Infrastructure.Email;
 
 namespace ServicoPalavra.Infrastructure.Persistence;
 
@@ -25,6 +26,8 @@ public sealed class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRo
     public DbSet<PlanoBiblicoDiaCapitulo> PlanosBiblicosDiasCapitulos => Set<PlanoBiblicoDiaCapitulo>();
     public DbSet<ProgressoLeitura> ProgressosLeitura => Set<ProgressoLeitura>();
     public DbSet<PosicaoBiblicaUsuario> PosicoesBiblicasUsuario => Set<PosicaoBiblicaUsuario>();
+    public DbSet<PasswordResetEmailWork> PasswordResetEmailWork => Set<PasswordResetEmailWork>();
+    public DbSet<PasswordResetEmailReservation> PasswordResetEmailReservations => Set<PasswordResetEmailReservation>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

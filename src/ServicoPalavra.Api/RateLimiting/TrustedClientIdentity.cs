@@ -4,10 +4,12 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.RateLimiting;
+using ServicoPalavra.Api.Middleware;
 
 namespace ServicoPalavra.Api.RateLimiting;
 
 internal sealed record RateLimitClientAddress(IPAddress? Address);
+internal sealed record VerifiedClientIdentity(IPAddress Address);
 
 internal sealed class TrustedClientIdentity(byte[] key, bool requireForAuth, TimeProvider clock)
 {
@@ -42,13 +44,13 @@ internal sealed class TrustedClientIdentity(byte[] key, bool requireForAuth, Tim
         return new TrustedClientIdentity(Convert.FromHexString(value), mode == "required", clock);
     }
 
-    internal async Task InvokeAsync(HttpContext context, RequestDelegate next)
+    internal async Task InvokeAsync(HttpContext context, RequestDelegate next, bool maintenanceRestricted = false)
     {
         if (!context.Request.Headers.TryGetValue(HeaderName, out var assertion))
         {
             if (requireForAuth && context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == "auth")
             {
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await RejectAsync(context, maintenanceRestricted);
                 return;
             }
 
@@ -59,14 +61,22 @@ internal sealed class TrustedClientIdentity(byte[] key, bool requireForAuth, Tim
         context.Request.Headers.Remove(HeaderName);
         if (assertion.Count != 1 || Verify(context.Request, assertion[0]) is not { } address)
         {
-            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await RejectAsync(context, maintenanceRestricted);
             return;
         }
 
         context.Features.Set(new RateLimitClientAddress(address));
+        context.Features.Set(new VerifiedClientIdentity(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address));
         // The signer issues assertions only for HTTPS upstream requests.
         context.Request.Scheme = Uri.UriSchemeHttps;
         await next(context);
+    }
+
+    private static Task RejectAsync(HttpContext context, bool maintenanceRestricted)
+    {
+        if (maintenanceRestricted) return MaintenanceGate.UnavailableAsync(context);
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return Task.CompletedTask;
     }
 
     private IPAddress? Verify(HttpRequest request, string? assertion)

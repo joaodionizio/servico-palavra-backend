@@ -18,14 +18,10 @@ public sealed class CalendarClock : ICalendarClock
         _timeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
     }
 
-    public DateTimeOffset UtcNow => _timeProvider.GetUtcNow();
-
-    public DateOnly Today
+    public CalendarInstant GetCurrent()
     {
-        get
-        {
-            var localNow = TimeZoneInfo.ConvertTime(UtcNow, _timeZone);
-            return DateOnly.FromDateTime(localNow.DateTime);
-        }
+        var utcNow = _timeProvider.GetUtcNow();
+        var localNow = TimeZoneInfo.ConvertTime(utcNow, _timeZone);
+        return new CalendarInstant(utcNow, DateOnly.FromDateTime(localNow.DateTime));
     }
 }

@@ -26,7 +26,7 @@ jobs:
       - name: Verify backend (restore, NuGet audit, Release build and tests)
         run: bash tools/verify.sh
 
-      - name: Verify content transactions on PostgreSQL
+      - name: Verify content, Bible plan and password recovery on PostgreSQL
         timeout-minutes: 5
         env:
           SERVICO_PALAVRA_TEST_REQUIRE_POSTGRES: "true"
@@ -60,7 +60,7 @@ jobs:
           fi
           export SERVICO_PALAVRA_TEST_POSTGRES_PORT="$port"
           dotnet test tests/ServicoPalavra.IntegrationTests --no-build --configuration Release \
-            --filter FullyQualifiedName~ContentTransactionTests --logger "console;verbosity=normal"
+            --logger "console;verbosity=normal"
 
   docker:
     name: Docker build (linux/amd64)

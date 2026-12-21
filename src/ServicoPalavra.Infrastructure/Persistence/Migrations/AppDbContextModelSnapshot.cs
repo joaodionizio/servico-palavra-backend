@@ -17,7 +17,7 @@ namespace ServicoPalavra.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.11")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -755,6 +755,84 @@ namespace ServicoPalavra.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("ProgressosLeitura", (string)null);
+                });
+
+            modelBuilder.Entity("ServicoPalavra.Infrastructure.Email.PasswordResetEmailReservation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ReservedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReservedAt");
+
+                    b.ToTable("PasswordResetEmailReservations", (string)null);
+                });
+
+            modelBuilder.Entity("ServicoPalavra.Infrastructure.Email.PasswordResetEmailWork", b =>
+                {
+                    b.Property<string>("IdentityKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("DispatchStarted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("StampFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("State")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("IdentityKey");
+
+                    b.HasIndex("RequestedAt");
+
+                    b.HasIndex("State", "LeaseUntil");
+
+                    b.HasIndex("State", "NextAttemptAt");
+
+                    b.ToTable("PasswordResetEmailWork", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PasswordResetEmailWork_Account", "(\"UserId\" IS NULL AND \"StampFingerprint\" IS NULL) OR (\"UserId\" IS NOT NULL AND \"StampFingerprint\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_PasswordResetEmailWork_Attempts", "\"Attempts\" BETWEEN 0 AND 3");
+
+                            t.HasCheckConstraint("CK_PasswordResetEmailWork_Expiry", "\"ExpiresAt\" > \"RequestedAt\"");
+
+                            t.HasCheckConstraint("CK_PasswordResetEmailWork_Lease", "(\"State\" = 1 AND \"LeaseId\" IS NOT NULL AND \"LeaseUntil\" IS NOT NULL) OR (\"State\" <> 1 AND \"LeaseId\" IS NULL AND \"LeaseUntil\" IS NULL AND NOT \"DispatchStarted\")");
+
+                            t.HasCheckConstraint("CK_PasswordResetEmailWork_State", "\"State\" IN (0, 1, 2, 3, 4, 5)");
+                        });
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>

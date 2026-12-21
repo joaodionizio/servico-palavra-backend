@@ -13,6 +13,7 @@ using ServicoPalavra.Api.RateLimiting;
 using ServicoPalavra.Api.Services;
 using ServicoPalavra.Application;
 using ServicoPalavra.Application.Abstractions;
+using ServicoPalavra.Application.Common;
 using ServicoPalavra.Domain.Entities;
 using ServicoPalavra.Infrastructure;
 using ServicoPalavra.Infrastructure.Persistence;
@@ -117,6 +118,8 @@ builder.Services.AddSwaggerGen(options =>
 StartupTrace("Swagger configurado.");
 
 builder.Services.AddHealthChecks();
+builder.Services.AddSingleton<RequestDrain>();
+builder.Services.AddSingleton<MaintenanceGate>();
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("DefaultCors", policy =>
@@ -214,6 +217,21 @@ builder.Services.ConfigureApplicationCookie(options =>
         : CookieSecurePolicy.Always;
     options.ExpireTimeSpan = TimeSpan.FromHours(4);
     options.SlidingExpiration = true;
+    var validateIdentityPrincipal = options.Events.OnValidatePrincipal;
+    // Validate the native Identity stamp on every authenticated request.
+    // Avoid rebuilding or renewing the ticket on every validation.
+    options.Events.OnValidatePrincipal = async context =>
+    {
+        var signIn = context.HttpContext.RequestServices.GetRequiredService<SignInManager<ApplicationUser>>();
+        var user = await signIn.ValidateSecurityStampAsync(context.Principal);
+        if (user is null || !user.Ativo)
+        {
+            context.RejectPrincipal();
+            return;
+        }
+        // Retain Identity's periodic claims refresh and normal ticket behavior.
+        await validateIdentityPrincipal(context);
+    };
     options.Events.OnRedirectToLogin = context =>
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -274,10 +292,19 @@ app.Use(async (context, next) =>
     context.Response.Headers.TryAdd("Referrer-Policy", "no-referrer");
     context.Response.Headers.TryAdd("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     context.Response.Headers.TryAdd("X-Frame-Options", "DENY");
+    if (context.Request.Path.StartsWithSegments("/api/auth/password", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.Headers.CacheControl = "no-store";
+    }
     await next();
 });
 
-if (app.Environment.IsDevelopment())
+var maintenance = app.Services.GetRequiredService<MaintenanceSettings>();
+var maintenanceGate = app.Services.GetRequiredService<MaintenanceGate>();
+app.Logger.LogInformation("Maintenance mode: {Mode}", maintenance.Mode);
+app.Use(maintenanceGate.AdmitAsync);
+
+if (maintenance.Mode == MaintenanceMode.Open && app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
@@ -331,8 +358,9 @@ if (importBaseBiblicaV2)
 app.UseRouting();
 if (trustedClientIdentity is not null)
 {
-    app.Use(trustedClientIdentity.InvokeAsync);
+    app.Use((context, next) => trustedClientIdentity.InvokeAsync(context, next, maintenance.Mode == MaintenanceMode.Restricted));
 }
+app.Use(maintenanceGate.VerifyTransportAsync);
 
 if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
 {
@@ -346,6 +374,7 @@ if (!app.Environment.IsEnvironment("Testing") && !(isRender && trustedClientIden
 }
 app.UseCors("DefaultCors");
 app.UseAuthentication();
+app.Use(maintenanceGate.AuthorizeOperatorAsync);
 app.UseRateLimiter();
 app.UseAuthorization();
 
