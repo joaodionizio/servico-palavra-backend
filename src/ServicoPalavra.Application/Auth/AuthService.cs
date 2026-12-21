@@ -88,6 +88,7 @@ public sealed class AuthService : IAuthService
 
     public async Task RequestPasswordResetAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default)
     {
+        EnsurePasswordRecoveryAvailable();
         var email = request.Email.Trim().ToLowerInvariant();
         if (!new EmailAddressAttribute().IsValid(email))
         {
@@ -103,6 +104,7 @@ public sealed class AuthService : IAuthService
 
     public async Task ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default)
     {
+        EnsurePasswordRecoveryAvailable();
         if (request.UserId == Guid.Empty || string.IsNullOrWhiteSpace(request.Token))
         {
             throw new AppException(InvalidResetLinkMessage);
@@ -205,6 +207,14 @@ public sealed class AuthService : IAuthService
 
         await _signInManager.RefreshSignInAsync(usuario);
         return await ToResponseAsync(usuario);
+    }
+
+    private void EnsurePasswordRecoveryAvailable()
+    {
+        if (!_passwordResetEmailQueue.Enabled)
+        {
+            throw new AppException("Recuperacao de senha temporariamente indisponivel.", 503);
+        }
     }
 
     private async Task<UsuarioResponse> ToResponseAsync(ApplicationUser usuario)

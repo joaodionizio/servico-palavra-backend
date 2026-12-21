@@ -90,13 +90,14 @@ Em 20/12/2026, o Free oferece 200 e-mails por dia, 6.000 por mês e até 1.000 c
 Configuração adicional no backend:
 
 ```dotenv
+Email__PasswordReset__Enabled=false
 Email__PasswordReset__Queue__HmacKey=<secret-hex-de-32-bytes>
 Email__PasswordReset__Queue__CooldownMinutes=5
 Email__PasswordReset__Queue__DailyLimit=150
 Email__PasswordReset__Queue__MonthlyLimit=4500
 ```
 
-A chave deve ser aleatória, exclusiva da recuperação, estável entre instâncias e reinícios. Ausência ou configuração inválida desabilita o despacho e registra falha operacional, preservando a resposta pública genérica. O intervalo aceita de 5 a 60 minutos. Os limites aceitam de 1 a 199 e de 1 a 5.999, respectivamente. Antes de rotacionar a chave, aguarde a expiração dos trabalhos pendentes. A rotação muda os identificadores de frequência e invalida os trabalhos anteriores. As reservas de cota independem da chave.
+A chave deve ser aleatória, exclusiva da recuperação, estável entre instâncias e reinícios. A flag deve permanecer `false` na Entrega 2.5. Somente `true` com chave e cotas válidas habilita o fluxo. A indisponibilidade retorna `503` uniforme nas duas rotas e suspende o worker no startup. Para mudança de estado, reinicie e drene todas as instâncias antigas. O intervalo aceita de 5 a 60 minutos. Os limites aceitam de 1 a 199 e de 1 a 5.999, respectivamente. Antes de rotacionar a chave, aguarde a expiração dos trabalhos pendentes. A rotação muda os identificadores de frequência e invalida os trabalhos anteriores. As reservas de cota independem da chave.
 
 O Mailjet documenta 200 mensagens por dia civil, mas não especifica o fuso do limite diário nesse guia. A franquia mensal renova à meia-noite UTC na data de renovação da assinatura. Em meses sem o dia correspondente, a renovação cai no último dia do mês. Para independer desses limites de calendário, o backend conta reservas nas janelas móveis de 24 horas e 31 dias em UTC, acrescidas de dois minutos de margem entre reserva e despacho. Os padrões de 150 e 4.500 são conservadores. Cada tentativa reservada consome cota mesmo em caso de rejeição ou aceitação incerta. Use a conta exclusivamente para este fluxo ou ajuste os limites para acomodar outros envios. Confirme o volume real e os bloqueios de contato no piloto. [Renovação da assinatura](https://documentation.mailjet.com/hc/en-us/articles/8625025643803-Mailjet-Subscription-Management)
 

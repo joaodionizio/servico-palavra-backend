@@ -21,6 +21,7 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
     private readonly IInterceptor[] _interceptors;
 
     internal bool LegacyStampValidation { get; init; }
+    internal bool RecoveryEnabled { get; init; } = true;
     internal bool DisableEmailWorker { get; init; }
     internal HttpMessageHandler? SimulatedMailjet { get; init; }
 
@@ -57,6 +58,7 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
                 ["INITIAL_ADMIN_EMAIL"] = "admin@tests.local",
                 ["INITIAL_ADMIN_PASSWORD"] = "Admin12",
                 ["INITIAL_ADMIN_NAME"] = "Admin Tests",
+                ["Email:PasswordReset:Enabled"] = RecoveryEnabled.ToString(),
                 ["Email:PasswordReset:Queue:HmacKey"] = new string('a', 64),
                 ["Email:PasswordReset:Provider"] = "mailjet",
                 ["Email:Mailjet:ApiKey"] = "fake-api-key",

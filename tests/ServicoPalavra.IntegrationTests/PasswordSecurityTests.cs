@@ -335,6 +335,54 @@ public sealed class PasswordSecurityTests(ITestOutputHelper output)
     }
 
     [PostgreSqlFact]
+    public async Task Disabled_recovery_preserves_pending_work_password_and_existing_session()
+    {
+        using var enabled = new SecurityWebApplicationFactory(PostgresPort()) { DisableEmailWorker = true };
+        var (email, id, token) = await CreateUserAsync(enabled);
+        using var login = enabled.CreateClient();
+        await CsrfAsync(login);
+        using var signedIn = await login.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, OldPassword));
+        signedIn.EnsureSuccessStatusCode();
+        var cookie = signedIn.Headers.GetValues("Set-Cookie").First(value => value.StartsWith("__Host-ServicoPalavra=", StringComparison.Ordinal)).Split(';')[0];
+        await CsrfAsync(login);
+        Assert.Equal(HttpStatusCode.OK, (await login.PostAsJsonAsync("/api/auth/password/forgot", new ForgotPasswordRequest(email))).StatusCode);
+
+        using var disabled = new SecurityWebApplicationFactory(PostgresPort()) { RecoveryEnabled = false };
+        using var client = disabled.CreateClient();
+        await CsrfAsync(client);
+        using var known = await client.PostAsJsonAsync("/api/auth/password/forgot", new ForgotPasswordRequest(email));
+        using var unknown = await client.PostAsJsonAsync("/api/auth/password/forgot", new ForgotPasswordRequest($"missing-{Guid.NewGuid():N}@tests.local"));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, known.StatusCode);
+        Assert.Equal(known.StatusCode, unknown.StatusCode);
+        Assert.Equal(await known.Content.ReadAsStringAsync(), await unknown.Content.ReadAsStringAsync());
+        Assert.True(known.Headers.CacheControl?.NoStore);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.PostAsJsonAsync("/api/auth/password/reset", new ResetPasswordRequest(id, token, NewPassword))).StatusCode);
+
+        using (var scope = disabled.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var queue = scope.ServiceProvider.GetRequiredService<PasswordResetEmailQueue>();
+            var pending = await db.PasswordResetEmailWork.SingleAsync(work => work.UserId == id);
+            Assert.Equal(PasswordResetEmailState.Pending, pending.State);
+            Assert.False(queue.Enabled);
+            Assert.Null(await queue.ClaimAsync());
+            await scope.ServiceProvider.GetRequiredService<PasswordResetEmailProcessor>().ProcessAsync(pending);
+            Assert.Empty(disabled.PasswordResetEmailSender.Messages);
+            Assert.Equal(PasswordResetEmailState.Pending, (await db.PasswordResetEmailWork.AsNoTracking().SingleAsync(work => work.UserId == id)).State);
+        }
+        var worker = disabled.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<PasswordResetEmailWorker>().Single();
+        await worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Empty(disabled.PasswordResetEmailSender.Messages);
+
+        using var raw = disabled.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        using var me = new HttpRequestMessage(HttpMethod.Get, "/api/auth/me");
+        me.Headers.Add("Cookie", cookie);
+        Assert.Equal(HttpStatusCode.OK, (await raw.SendAsync(me)).StatusCode);
+        using var oldPassword = await LoginAsync(disabled, email, OldPassword);
+        Assert.Equal(HttpStatusCode.OK, (await oldPassword.GetAsync("/api/auth/me")).StatusCode);
+    }
+
+    [PostgreSqlFact]
     public async Task Queue_failure_rolls_back_password_and_stamp()
     {
         var failure = new QueueUpdateFailure();

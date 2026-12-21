@@ -20,6 +20,21 @@ namespace ServicoPalavra.IntegrationTests;
 
 public sealed class PasswordResetEmailQueueTests
 {
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("false", false)]
+    [InlineData("invalid", false)]
+    [InlineData("true", true)]
+    public void Recovery_requires_explicit_opt_in_even_with_valid_queue_key(string? flag, bool expected)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Email:PasswordReset:Enabled"] = flag,
+            ["Email:PasswordReset:Queue:HmacKey"] = new string('c', 64)
+        }).Build();
+        Assert.Equal(expected, new PasswordResetQueueOptions(configuration).Enabled);
+    }
+
     [Fact]
     public async Task Active_capacity_remains_bounded_and_new_admission_recovers_after_completion()
     {
@@ -518,6 +533,7 @@ public sealed class PasswordResetEmailQueueTests
             {
                 ["DATABASE_PROVIDER"] = _postgres ? "postgresql" : "sqlite",
                 ["ConnectionStrings:DefaultConnection"] = ConnectionString,
+                ["Email:PasswordReset:Enabled"] = "true",
                 ["Email:PasswordReset:Queue:HmacKey"] = new string('c', 64),
                 ["Email:PasswordReset:Queue:DailyLimit"] = _daily.ToString(),
                 ["Email:PasswordReset:Queue:MonthlyLimit"] = _monthly.ToString(),

@@ -60,7 +60,6 @@ jobs:
           fi
           export SERVICO_PALAVRA_TEST_POSTGRES_PORT="$port"
           dotnet test tests/ServicoPalavra.IntegrationTests --no-build --configuration Release \
-            --filter 'FullyQualifiedName~ContentTransactionTests|FullyQualifiedName~BiblePlanConcurrencyTests|FullyQualifiedName~PasswordResetEmailQueueTests' \
             --logger "console;verbosity=normal"
 
   docker:

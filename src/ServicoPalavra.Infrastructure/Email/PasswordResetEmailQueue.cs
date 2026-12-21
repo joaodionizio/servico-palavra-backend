@@ -19,6 +19,8 @@ public sealed class PasswordResetEmailQueue(
     TimeProvider clock,
     ILogger<PasswordResetEmailQueue> logger) : IPasswordResetEmailQueue
 {
+    public bool Enabled => options.Enabled;
+
     // Serialize short admission and quota transactions across PostgreSQL instances.
     // SQLite uses its write transaction lock in local development/tests.
     private Task LockAsync(CancellationToken token) => db.Database.IsNpgsql()
@@ -133,6 +135,8 @@ public sealed class PasswordResetEmailQueue(
 
     public async Task<PasswordResetEmailWork?> ClaimAsync(CancellationToken token = default)
     {
+        if (!Enabled) return null;
+
         while (true)
         {
             var now = Now;

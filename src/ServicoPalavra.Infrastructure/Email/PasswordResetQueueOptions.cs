@@ -10,6 +10,7 @@ public sealed class PasswordResetQueueOptions
 
     public PasswordResetQueueOptions(IConfiguration configuration)
     {
+        FeatureEnabled = bool.TryParse(configuration["Email:PasswordReset:Enabled"], out var enabled) && enabled;
         var section = configuration.GetSection("Email:PasswordReset:Queue");
         var key = section["HmacKey"];
         if (key is { Length: 64 } && key.All(Uri.IsHexDigit)
@@ -23,7 +24,8 @@ public sealed class PasswordResetQueueOptions
         MonthlyLimit = ReadLimit(section["MonthlyLimit"], 4500, 5999);
     }
 
-    public bool Enabled => _key is not null && Cooldown > TimeSpan.Zero && DailyLimit > 0 && MonthlyLimit > 0;
+    private bool FeatureEnabled { get; }
+    public bool Enabled => FeatureEnabled && _key is not null && Cooldown > TimeSpan.Zero && DailyLimit > 0 && MonthlyLimit > 0;
     public TimeSpan Cooldown { get; }
     public int DailyLimit { get; }
     public int MonthlyLimit { get; }

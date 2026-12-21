@@ -17,6 +17,8 @@ public sealed class PasswordResetEmailProcessor(
 {
     public async Task ProcessAsync(PasswordResetEmailWork job, CancellationToken stoppingToken = default)
     {
+        if (!options.Enabled) return;
+
         var user = job.UserId is { } id ? await users.FindByIdAsync(id.ToString()) : null;
         if (user is not { Ativo: true, SecurityStamp: { } stamp, NormalizedEmail: { } normalized, Email: { } email }
             || job.StampFingerprint != options.StampFingerprint(user.Id, stamp)

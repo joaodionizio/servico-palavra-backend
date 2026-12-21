@@ -28,7 +28,9 @@ Resposta padrao:
 
 Auth usa cookie HttpOnly. A API nao retorna JWT/token no login. Para `POST`, `PUT`, `PATCH` e `DELETE`, envie `X-CSRF-TOKEN` obtido em `GET /api/auth/csrf`.
 
-Recuperacao de senha:
+Recuperacao de senha (Entrega 2.4):
+
+`Email__PasswordReset__Enabled` exige habilitacao explicita (padrao `false`) e configuracao valida da fila. Com a recuperacao desabilitada, ambos os POSTs retornam `503` com mensagem uniforme, respeitando CSRF e rate limiting. Nenhum pedido entra na fila e nenhum token e consumido.
 
 ```json
 POST /api/auth/password/forgot
@@ -37,7 +39,7 @@ POST /api/auth/password/forgot
 }
 ```
 
-A resposta publica e generica para contas existentes e inexistentes, evitando enumeracao de usuarios. Para uma conta valida e ativa, a API gera um token temporario do ASP.NET Core Identity e solicita o envio do link para o frontend.
+A resposta publica e generica para contas existentes e inexistentes, evitando enumeracao de usuarios. Para uma conta valida e ativa, a API persiste um pedido. O worker gera o token temporario do ASP.NET Core Identity proximo ao despacho.
 
 ```json
 POST /api/auth/password/reset
