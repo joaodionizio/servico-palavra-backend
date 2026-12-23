@@ -1,6 +1,6 @@
 # Entrega 3.2 — Continuidade de sessão e integração local
 
-Status: in-progress. Story compartilhada `ENTREGA-3.2` com o frontend. Escopo aprovado em 23/12/2026. Referência funcional backend `316216f2eceb82eab1aa9cbf7d447b571a636994`, frontend `daa44dd3fb3dc0ef337aa7c9fd99b45750fe3b85`. Branch local `integration/entrega-3.2` nos dois repositórios.
+Status: review. Story compartilhada `ENTREGA-3.2` com o frontend. Escopo aprovado em 23/12/2026. Referência funcional backend `316216f2eceb82eab1aa9cbf7d447b571a636994`, frontend `daa44dd3fb3dc0ef337aa7c9fd99b45750fe3b85`. Branch local `integration/entrega-3.2` nos dois repositórios.
 
 ## Critérios de aceitação
 
@@ -19,3 +19,7 @@ A árvore candidata preservada, inclusive controles da fila e no-store. Registro
 ## 3.2.3
 
 Instrumentação estruturada sem serviço externo. Middleware registra evento 3201 (revalidação) com causa, ID de correlação, status e duração. Challenge e recusa usam evento 3202; validação do stamp marca revogação imediata, resultado já cacheado do handler Identity permite classificar expiração ou falha de unprotect. A causa detalhada fica somente em logs, não nos corpos de resposta. HMAC missing/invalid é registrado sem declaração, nonce, IP ou chave. IDs de correlação de transportes verificados são aceitos apenas como GUID, demais recebem ID aleatório. Gate de Release, audit e 331 testes (4 unitários + 327 integração) em PG 18.7 descartável aprovados. Casos estruturados de 200, falta de sessão, ticket expirado, unprotect rejeitado, stamp revogado, recusa de role, HMAC ausente/inválido, manutenção e 429 aprovados. Benchmark comparativo e continuidade de versão no gate 3.2.4.
+
+## 3.2.4
+
+Gate local final 331/331, audit NuGet e Release aprovados. Dois ensaios de continuidade com DLLs exatas, PostgreSQL 18.7 descartável, runtime Linux/amd64 .NET 10.0.16 e PFX sintético confirmaram cookie integração → reserva; reserva e integração → nova API → restart com chaveiro; ambos 401 após mudança de stamp, segunda conta 200. Schema 7, chaveiro e fila vazia preservados; calendário/histórico iguais. Antes/depois n=50 por perfil, 2 SQL por GET, p50 estável e p95 +~1,4 ms em laboratório. Sem conclusão sobre a causa histórica nem autorização de publicação. Revisão local BMAD concluída. Status review até aprovação.

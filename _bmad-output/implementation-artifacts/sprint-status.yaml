@@ -30,5 +30,5 @@ stories:
 
   entrega-3.2-continuidade-sessao:
     priority: P0
-    status: in-progress
+    status: review
     title: "Reconciliação local, continuidade de sessão e observabilidade"
