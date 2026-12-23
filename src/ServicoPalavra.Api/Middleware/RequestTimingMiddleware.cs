@@ -23,6 +23,12 @@ public sealed class RequestTimingMiddleware
     public async Task InvokeAsync(HttpContext context)
     {
         var stopwatch = Stopwatch.StartNew();
+        var revalidation = AuthenticationDiagnostics.IsRevalidation(context);
+        if (revalidation) context.Response.OnStarting(() =>
+        {
+            AuthenticationDiagnostics.GetCorrelationId(context);
+            return Task.CompletedTask;
+        });
 
         // Recovery timing can disclose account existence to a remote caller.
         if (!context.Request.Path.StartsWithSegments("/api/auth/password", StringComparison.OrdinalIgnoreCase))
@@ -34,8 +40,15 @@ public sealed class RequestTimingMiddleware
             });
         }
 
-        await _next(context);
-        stopwatch.Stop();
+        try
+        {
+            await _next(context);
+        }
+        finally
+        {
+            stopwatch.Stop();
+            if (revalidation) AuthenticationDiagnostics.RecordRevalidation(context, stopwatch.Elapsed.TotalMilliseconds);
+        }
 
         if (stopwatch.Elapsed.TotalMilliseconds >= _slowRequestThresholdMs)
         {

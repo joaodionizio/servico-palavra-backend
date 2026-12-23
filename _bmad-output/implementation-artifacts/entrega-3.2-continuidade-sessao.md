@@ -15,3 +15,7 @@ Ordem: merge local de reserva + candidata e testes, correção frontend, instrum
 ## 3.2.1
 
 A árvore candidata preservada, inclusive controles da fila e no-store. Registro de opções da recuperação bloqueado por padrão; fixtures isolados explicitam a permissão. Build Release/auditoria NuGet e 327 testes (4 unitários + 323 integração) com PG 18.7 aprovados, sem skips. Estado dos provedores e estratégia de publicação documentados no relatório compartilhado. A próxima subetapa afeta o frontend sem mudanças de contrato.
+
+## 3.2.3
+
+Instrumentação estruturada sem serviço externo. Middleware registra evento 3201 (revalidação) com causa, ID de correlação, status e duração. Challenge e recusa usam evento 3202; validação do stamp marca revogação imediata, resultado já cacheado do handler Identity permite classificar expiração ou falha de unprotect. A causa detalhada fica somente em logs, não nos corpos de resposta. HMAC missing/invalid é registrado sem declaração, nonce, IP ou chave. IDs de correlação de transportes verificados são aceitos apenas como GUID, demais recebem ID aleatório. Gate de Release, audit e 331 testes (4 unitários + 327 integração) em PG 18.7 descartável aprovados. Casos estruturados de 200, falta de sessão, ticket expirado, unprotect rejeitado, stamp revogado, recusa de role, HMAC ausente/inválido, manutenção e 429 aprovados. Benchmark comparativo e continuidade de versão no gate 3.2.4.

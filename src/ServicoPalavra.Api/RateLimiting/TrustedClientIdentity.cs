@@ -50,7 +50,7 @@ internal sealed class TrustedClientIdentity(byte[] key, bool requireForAuth, Tim
         {
             if (requireForAuth && context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == "auth")
             {
-                await RejectAsync(context, maintenanceRestricted);
+                await RejectAsync(context, maintenanceRestricted, "hmac_missing");
                 return;
             }
 
@@ -61,7 +61,7 @@ internal sealed class TrustedClientIdentity(byte[] key, bool requireForAuth, Tim
         context.Request.Headers.Remove(HeaderName);
         if (assertion.Count != 1 || Verify(context.Request, assertion[0]) is not { } address)
         {
-            await RejectAsync(context, maintenanceRestricted);
+            await RejectAsync(context, maintenanceRestricted, "hmac_invalid");
             return;
         }
 
@@ -72,11 +72,11 @@ internal sealed class TrustedClientIdentity(byte[] key, bool requireForAuth, Tim
         await next(context);
     }
 
-    private static Task RejectAsync(HttpContext context, bool maintenanceRestricted)
+    private static Task RejectAsync(HttpContext context, bool maintenanceRestricted, string reason)
     {
-        if (maintenanceRestricted) return MaintenanceGate.UnavailableAsync(context);
-        context.Response.StatusCode = StatusCodes.Status403Forbidden;
-        return Task.CompletedTask;
+        context.Response.StatusCode = maintenanceRestricted ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status403Forbidden;
+        AuthenticationDiagnostics.RecordFailure(context, reason);
+        return maintenanceRestricted ? MaintenanceGate.UnavailableAsync(context) : Task.CompletedTask;
     }
 
     private IPAddress? Verify(HttpRequest request, string? assertion)

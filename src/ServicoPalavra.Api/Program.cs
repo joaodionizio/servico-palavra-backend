@@ -226,20 +226,22 @@ builder.Services.ConfigureApplicationCookie(options =>
         var user = await signIn.ValidateSecurityStampAsync(context.Principal);
         if (user is null || !user.Ativo)
         {
+            AuthenticationDiagnostics.MarkRevoked(context.HttpContext);
             context.RejectPrincipal();
             return;
         }
         // Retain Identity's periodic claims refresh and normal ticket behavior.
         await validateIdentityPrincipal(context);
     };
-    options.Events.OnRedirectToLogin = context =>
+    options.Events.OnRedirectToLogin = async context =>
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-        return Task.CompletedTask;
+        await AuthenticationDiagnostics.ClassifyChallengeAsync(context.HttpContext);
     };
     options.Events.OnRedirectToAccessDenied = context =>
     {
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        AuthenticationDiagnostics.RecordFailure(context.HttpContext, "authorization_denied");
         return Task.CompletedTask;
     };
 });
