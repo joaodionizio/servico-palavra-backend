@@ -3,3 +3,8 @@
 fbfdcd67de69dceef17e5ab578751ecb89655c27:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:26
 fbfdcd67de69dceef17e5ab578751ecb89655c27:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:27
 fbfdcd67de69dceef17e5ab578751ecb89655c27:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:141
+# Entrega 3.2: merge local preserva exatamente os três fixtures da 2.3.4.
+# O mesmo arquivo da candidata tem as linhas 26, 27 e 173 idênticas às 26, 27 e 141 já verificadas.
+04dd17fb77b1dbd33c0e58b868edb73e93745a3b:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:26
+04dd17fb77b1dbd33c0e58b868edb73e93745a3b:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:27
+04dd17fb77b1dbd33c0e58b868edb73e93745a3b:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:173
