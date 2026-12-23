@@ -1,0 +1,5 @@
+# Entrega 2.4: falsos positivos no commit histórico 2.3.4.
+# Senhas de contas criadas pelo fixture de integração e descartadas após os testes.
+fbfdcd67de69dceef17e5ab578751ecb89655c27:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:26
+fbfdcd67de69dceef17e5ab578751ecb89655c27:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:27
+fbfdcd67de69dceef17e5ab578751ecb89655c27:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:141

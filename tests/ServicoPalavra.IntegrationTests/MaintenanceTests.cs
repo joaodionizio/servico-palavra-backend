@@ -10,6 +10,8 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore;
+using ServicoPalavra.Infrastructure.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -163,6 +165,16 @@ public sealed class MaintenanceTests
     [PostgreSqlFact]
     public async Task Workers_stop_in_closed_and_restricted_even_with_recovery_configured()
     {
+        using var seed = new SecurityWebApplicationFactory(Port()) { RecoveryEnabled = true, DisableEmailWorker = true };
+        using var seedClient = seed.CreateClient();
+        await CsrfAsync(seedClient);
+        var email = $"pending-maintenance-{Guid.NewGuid():N}@tests.local";
+        using var register = await seedClient.PostAsJsonAsync("/api/auth/register", new RegisterRequest("Pending test", email, "Fixture123"));
+        register.EnsureSuccessStatusCode();
+        await CsrfAsync(seedClient);
+        using var forgot = await seedClient.PostAsJsonAsync("/api/auth/password/forgot", new ForgotPasswordRequest(email));
+        forgot.EnsureSuccessStatusCode();
+        var pendingUserId = await WhoAmIAsync(seedClient);
         using var original = new SecurityWebApplicationFactory(Port()) { RecoveryEnabled = true };
         foreach (var mode in new[] { "closed", "restricted" })
         {
@@ -170,33 +182,18 @@ public sealed class MaintenanceTests
             using var client = Raw(host);
             var worker = host.Services.GetServices<IHostedService>().OfType<PasswordResetEmailWorker>().Single();
             await worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5));
-            using var scope = host.Services.CreateScope();
-            var queue = scope.ServiceProvider.GetRequiredService<IPasswordResetEmailQueue>();
-            Assert.True(queue.TryEnqueue(new PasswordResetEmailJob("pending@example.invalid", "Pending", Guid.NewGuid(), "fixture")));
             Assert.Empty(original.PasswordResetEmailSender.Messages);
+            using var scope = host.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var pending = await db.PasswordResetEmailWork.AsNoTracking().SingleAsync(work => work.UserId == pendingUserId);
+            Assert.Equal(PasswordResetEmailState.Pending, pending.State);
+            Assert.Equal(0, pending.Attempts);
             using var recovery = await SendAsync(client, "POST", "/api/auth/password/forgot", proof: Sign("POST", "/api/auth/password/forgot"));
             AssertMaintenance(recovery);
         }
-    }
-
-    [PostgreSqlFact]
-    public async Task Rollback_recovery_is_unavailable_even_with_flag_true_and_open_mode()
-    {
-        using var original = new SecurityWebApplicationFactory(Port()) { RecoveryEnabled = false };
-        using var host = original.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
-            config.AddInMemoryCollection(new Dictionary<string, string?> { ["Email:PasswordReset:Enabled"] = "true" })));
-        using var client = host.CreateClient();
-        await LoginAsync(client, new LoginRequest("admin@tests.local", "Admin12"));
-        await CsrfAsync(client);
-        var id = await WhoAmIAsync(client);
-        using var forgot = await client.PostAsJsonAsync("/api/auth/password/forgot", new ForgotPasswordRequest("admin@tests.local"));
-        using var reset = await client.PostAsJsonAsync("/api/auth/password/reset", new ResetPasswordRequest(id, "fixture", "Fixture456"));
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, forgot.StatusCode);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, reset.StatusCode);
-        var worker = host.Services.GetServices<IHostedService>().OfType<PasswordResetEmailWorker>().Single();
-        await worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Empty(original.PasswordResetEmailSender.Messages);
-        Assert.Equal(id, await WhoAmIAsync(client));
+        using var cleanup = seed.Services.CreateScope();
+        var cleanupDb = cleanup.ServiceProvider.GetRequiredService<AppDbContext>();
+        await cleanupDb.PasswordResetEmailWork.Where(work => work.UserId == pendingUserId).ExecuteDeleteAsync();
     }
 
     [PostgreSqlFact]
