@@ -197,6 +197,26 @@ public sealed class MaintenanceTests
     }
 
     [PostgreSqlFact]
+    public async Task Rollback_recovery_is_unavailable_even_with_flag_true_and_open_mode()
+    {
+        using var original = new SecurityWebApplicationFactory(Port()) { RecoveryEnabled = false };
+        using var host = original.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?> { ["Email:PasswordReset:Enabled"] = "true" })));
+        using var client = host.CreateClient();
+        await LoginAsync(client, new LoginRequest("admin@tests.local", "Admin12"));
+        await CsrfAsync(client);
+        var id = await WhoAmIAsync(client);
+        using var forgot = await client.PostAsJsonAsync("/api/auth/password/forgot", new ForgotPasswordRequest("admin@tests.local"));
+        using var reset = await client.PostAsJsonAsync("/api/auth/password/reset", new ResetPasswordRequest(id, "fixture", "Fixture456"));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, forgot.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, reset.StatusCode);
+        var worker = host.Services.GetServices<IHostedService>().OfType<PasswordResetEmailWorker>().Single();
+        await worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Empty(original.PasswordResetEmailSender.Messages);
+        Assert.Equal(id, await WhoAmIAsync(client));
+    }
+
+    [PostgreSqlFact]
     public async Task Overlapping_instances_do_not_imply_old_requests_have_drained()
     {
         var pause = new ReadPause();

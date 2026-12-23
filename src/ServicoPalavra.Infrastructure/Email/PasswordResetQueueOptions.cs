@@ -9,9 +9,9 @@ public sealed class PasswordResetQueueOptions
 {
     private readonly byte[]? _key;
 
-    public PasswordResetQueueOptions(IConfiguration configuration, MaintenanceSettings? maintenance = null)
+    public PasswordResetQueueOptions(IConfiguration configuration, MaintenanceSettings? maintenance = null, bool allowPasswordRecoveryForTests = false)
     {
-        FeatureEnabled = (maintenance ?? MaintenanceSettings.Read(configuration)).Mode == MaintenanceMode.Open
+        FeatureEnabled = allowPasswordRecoveryForTests && (maintenance ?? MaintenanceSettings.Read(configuration)).Mode == MaintenanceMode.Open
             && bool.TryParse(configuration["Email:PasswordReset:Enabled"], out var enabled) && enabled;
         var section = configuration.GetSection("Email:PasswordReset:Queue");
         var key = section["HmacKey"];

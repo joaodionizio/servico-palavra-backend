@@ -384,7 +384,7 @@ public sealed class MailjetPasswordResetEmailTests
             var services = new ServiceCollection();
             services.AddSingleton<IConfiguration>(configuration);
             services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(Log));
-            services.AddInfrastructure(configuration);
+            services.AddInfrastructure(configuration, allowPasswordRecoveryForTests: true);
             services.AddIdentityCore<ApplicationUser>().AddEntityFrameworkStores<AppDbContext>().AddDefaultTokenProviders();
             services.AddSingleton<TimeProvider>(new FixedClock());
             _handler = new SimulatedMailjet(respond);

@@ -33,7 +33,22 @@ public sealed class PasswordResetEmailQueueTests
                 ["Email:PasswordReset:Enabled"] = flag,
             ["Email:PasswordReset:Queue:HmacKey"] = new string('c', 64)
         }).Build();
-        Assert.Equal(expected, new PasswordResetQueueOptions(configuration).Enabled);
+        Assert.Equal(expected, new PasswordResetQueueOptions(configuration, allowPasswordRecoveryForTests: true).Enabled);
+    }
+
+    [Fact]
+    public void Application_registration_keeps_recovery_disabled_even_with_valid_configuration()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Maintenance:Mode"] = "open",
+            ["Email:PasswordReset:Enabled"] = "true",
+            ["Email:PasswordReset:Queue:HmacKey"] = new string('c', 64)
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddInfrastructure(configuration);
+        using var provider = services.BuildServiceProvider();
+        Assert.False(provider.GetRequiredService<PasswordResetQueueOptions>().Enabled);
     }
 
     [Fact]
@@ -548,7 +563,7 @@ public sealed class PasswordResetEmailQueueTests
             var services = new ServiceCollection();
             services.AddSingleton<IConfiguration>(configuration);
             services.AddLogging();
-            services.AddInfrastructure(configuration);
+            services.AddInfrastructure(configuration, allowPasswordRecoveryForTests: true);
             services.AddIdentityCore<ApplicationUser>().AddEntityFrameworkStores<AppDbContext>().AddDefaultTokenProviders();
             services.AddSingleton<TimeProvider>(Clock);
             if (_useHttp)

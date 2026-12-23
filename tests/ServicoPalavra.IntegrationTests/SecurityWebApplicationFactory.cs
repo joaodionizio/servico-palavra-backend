@@ -71,6 +71,10 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
         });
         builder.ConfigureServices(services =>
         {
+            services.RemoveAll<PasswordResetQueueOptions>();
+            services.AddSingleton(sp => new PasswordResetQueueOptions(
+                sp.GetRequiredService<IConfiguration>(),
+                sp.GetRequiredService<ServicoPalavra.Application.Common.MaintenanceSettings>(), RecoveryEnabled));
             if (DisableEmailWorker)
             {
                 var workers = services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService)

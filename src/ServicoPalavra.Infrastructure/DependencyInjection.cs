@@ -18,7 +18,7 @@ namespace ServicoPalavra.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, bool allowPasswordRecoveryForTests = false)
     {
         var provider = (configuration["DATABASE_PROVIDER"] ?? "sqlite").Trim().ToLowerInvariant();
         var connectionString = configuration.GetConnectionString("DefaultConnection") ?? configuration["CONNECTION_STRING"];
@@ -114,7 +114,8 @@ public static class DependencyInjection
                 throw new InvalidOperationException("Email:PasswordReset:Provider deve ser mailjet, brevo ou smtp.");
         }
 
-        services.AddSingleton<PasswordResetQueueOptions>();
+        services.AddSingleton(sp => new PasswordResetQueueOptions(configuration,
+            sp.GetRequiredService<MaintenanceSettings>(), allowPasswordRecoveryForTests));
         services.AddSingleton<PasswordResetQueueSignal>();
         services.AddScoped<PasswordResetEmailQueue>();
         services.AddScoped<IPasswordResetExecutor, PasswordResetExecutor>();
