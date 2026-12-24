@@ -42,3 +42,8 @@ stories:
     priority: P1
     status: review
     title: "Diagnóstico PostgreSQL e otimização incremental do dashboard"
+
+  entrega-3.4.3-plano-calendario-historico:
+    priority: P1
+    status: review
+    title: "Otimização do plano bíblico, calendário e histórico"

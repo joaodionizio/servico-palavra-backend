@@ -16,6 +16,39 @@ public sealed class AdaptiveCalendarEdgeCaseTests : IDisposable
     private static readonly DateTimeOffset Now = new(2027, 1, 1, 2, 59, 59, TimeSpan.Zero);
 
     [Fact]
+    public async Task Calendar_snapshot_preserves_order_dates_and_progress_without_tracking()
+    {
+        await using var db = await CreateDbAsync();
+        var seeded = await SeedAsync(db, Today, [null, Today.AddDays(-2), Today], completedDayNumbers: [2]);
+        var repository = new PlanoBiblicoRepository(db);
+
+        Assert.Null(await repository.GetCalendarSnapshotAsync(seeded.PlanId, Guid.NewGuid(), default));
+        var snapshot = await repository.GetCalendarSnapshotAsync(seeded.PlanId, seeded.UserId, default);
+        var original = await repository.GetCalendarAsync(seeded.PlanId, seeded.UserId, forUpdate: false, default);
+
+        Assert.NotNull(snapshot);
+        Assert.NotNull(original);
+        Assert.Equal(original.Plano.Id, snapshot.Plano.Id);
+        Assert.Equal(original.Plano.DataInicio, snapshot.Plano.DataInicio);
+        Assert.Equal(original.Plano.DataFimPrevista, snapshot.Plano.DataFimPrevista);
+        Assert.Equal(original.Dias.Count, snapshot.Dias.Count);
+        for (var i = 0; i < original.Dias.Count; i++)
+        {
+            var expected = original.Dias[i];
+            var actual = snapshot.Dias[i];
+            Assert.Equal(expected.Dia.Id, actual.Id);
+            Assert.Equal(expected.Dia.DiaNumero, actual.DiaNumero);
+            Assert.Equal(expected.Dia.DataPrevista, actual.DataPrevista);
+            Assert.Equal(expected.Concluido, actual.Concluido);
+            Assert.Equal(expected.Progresso?.Id, actual.Progresso?.Id);
+            Assert.Equal(expected.Progresso?.ConcluidoEm, actual.Progresso?.ConcluidoEm);
+            Assert.Equal(expected.Progresso?.CriadoEm, actual.Progresso?.CriadoEm);
+            Assert.Equal(expected.Progresso?.AtualizadoEm, actual.Progresso?.AtualizadoEm);
+        }
+        Assert.Empty(db.ChangeTracker.Entries());
+    }
+
+    [Fact]
     public async Task Voluntary_adjustment_reports_integrity_issues_and_skips_completed_dates_across_year_boundary()
     {
         await using var db = await CreateDbAsync();

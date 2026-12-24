@@ -1,0 +1,4 @@
+Execução de teste para /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/tests/ServicoPalavra.IntegrationTests/bin/Release/net10.0/ServicoPalavra.IntegrationTests.dll (.NETCoreApp,Version=v10.0)
+1 arquivos de teste no total corresponderam ao padrão especificado.
+
+Aprovado!  – Com falha:     0, Aprovado:     7, Ignorado:     0, Total:     7, Duração: 1 s - ServicoPalavra.IntegrationTests.dll (net10.0)

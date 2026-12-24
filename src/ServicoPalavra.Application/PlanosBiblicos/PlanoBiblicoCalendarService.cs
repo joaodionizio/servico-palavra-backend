@@ -49,7 +49,8 @@ public sealed class PlanoBiblicoCalendarService(
             }
 
             var plano = state.Plano;
-            var current = Fingerprint(state, plano.DataFimPrevista);
+            var snapshot = ToSnapshot(state);
+            var current = Fingerprint(snapshot, plano.DataFimPrevista);
             if (current == simulation.After)
             {
                 // A proposta já foi aplicada. Devolve o mesmo resultado sem regravar as linhas.
@@ -61,9 +62,9 @@ public sealed class PlanoBiblicoCalendarService(
                 throw SimulacaoObsoleta();
             }
 
-            var proposta = Calcular(state, instant.Today);
+            var proposta = Calcular(snapshot, instant.Today);
             if (!proposta.Situacao.PodeSimular ||
-                Fingerprint(state, proposta.DataFim, proposta.DatasAlteradas) != simulation.After)
+                Fingerprint(snapshot, proposta.DataFim, proposta.DatasAlteradas) != simulation.After)
             {
                 throw SimulacaoObsoleta();
             }
@@ -84,11 +85,11 @@ public sealed class PlanoBiblicoCalendarService(
             return new CalendarioReajusteResponse(planoId, proposta.DataFim, proposta.DatasAlteradas.Count);
         }, cancellationToken);
 
-    private async Task<(PlanoBiblicoCalendarState State, Proposta Proposta)> ProjetarAsync(
+    private async Task<(PlanoBiblicoCalendarSnapshot State, Proposta Proposta)> ProjetarAsync(
         Guid usuarioId, Guid planoId, CancellationToken cancellationToken)
     {
         var today = clock.GetCurrent().Today;
-        var state = await planos.GetCalendarAsync(planoId, usuarioId, forUpdate: false, cancellationToken);
+        var state = await planos.GetCalendarSnapshotAsync(planoId, usuarioId, cancellationToken);
         if (state is null || !IsActive(state))
         {
             throw PlanoNaoEncontrado();
@@ -97,12 +98,12 @@ public sealed class PlanoBiblicoCalendarService(
         return (state, Calcular(state, today));
     }
 
-    private static Proposta Calcular(PlanoBiblicoCalendarState state, DateOnly today)
+    private static Proposta Calcular(PlanoBiblicoCalendarSnapshot state, DateOnly today)
     {
         var plano = state.Plano;
-        var pendentes = state.Dias.Where(x => !x.Concluido).Select(x => x.Dia).ToArray();
+        var pendentes = state.Dias.Where(x => !x.Concluido).ToArray();
         var datasPendentes = pendentes.Select(x => x.DataPrevista).OfType<DateOnly>().ToArray();
-        var historico = state.Dias.Where(x => x.Concluido).Select(x => x.Dia.DataPrevista).OfType<DateOnly>().ToHashSet();
+        var historico = state.Dias.Where(x => x.Concluido).Select(x => x.DataPrevista).OfType<DateOnly>().ToHashSet();
         var previsaoDerivada = historico.Concat(datasPendentes).DefaultIfEmpty(plano.DataInicio).Max();
         var diagnostico = new CalendarioDiagnosticoResponse(
             pendentes.Length - datasPendentes.Length,
@@ -139,7 +140,7 @@ public sealed class PlanoBiblicoCalendarService(
     }
 
     private static string Fingerprint(
-        PlanoBiblicoCalendarState state, DateOnly dataFim, IReadOnlyDictionary<Guid, DateOnly>? datasAlteradas = null)
+        PlanoBiblicoCalendarSnapshot state, DateOnly dataFim, IReadOnlyDictionary<Guid, DateOnly>? datasAlteradas = null)
     {
         var canonical = new
         {
@@ -147,10 +148,10 @@ public sealed class PlanoBiblicoCalendarService(
             DataFim = dataFim,
             Dias = state.Dias.Select(x => new
             {
-                x.Dia.Id,
-                x.Dia.DiaNumero,
-                DataPrevista = datasAlteradas is not null && datasAlteradas.TryGetValue(x.Dia.Id, out var data)
-                    ? data : x.Dia.DataPrevista,
+                x.Id,
+                x.DiaNumero,
+                DataPrevista = datasAlteradas is not null && datasAlteradas.TryGetValue(x.Id, out var data)
+                    ? data : x.DataPrevista,
                 Progresso = x.Progresso is null ? null : new
                 {
                     x.Progresso.Id,
@@ -163,6 +164,13 @@ public sealed class PlanoBiblicoCalendarService(
         };
         return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(canonical)));
     }
+
+    private static PlanoBiblicoCalendarSnapshot ToSnapshot(PlanoBiblicoCalendarState state) =>
+        new(new CalendarPlan(state.Plano.Id, state.Plano.DataInicio, state.Plano.DataFimPrevista, state.Plano.Ativo, state.Plano.Status),
+            state.Dias.Select(x => new CalendarDay(x.Dia.Id, x.Dia.DiaNumero, x.Dia.DataPrevista,
+                x.Progresso is { } p ? new CalendarProgress(p.Id, p.Concluido, p.ConcluidoEm, p.CriadoEm, p.AtualizadoEm) : null)).ToArray());
+
+    private static bool IsActive(PlanoBiblicoCalendarSnapshot state) => state.Plano.Ativo && state.Plano.Status == StatusPlanoBiblico.Ativo;
 
     private static bool IsActive(PlanoBiblicoCalendarState state) => state.Plano.Ativo && state.Plano.Status == StatusPlanoBiblico.Ativo;
 

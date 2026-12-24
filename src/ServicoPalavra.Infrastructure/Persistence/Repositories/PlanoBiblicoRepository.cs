@@ -72,6 +72,43 @@ public sealed class PlanoBiblicoRepository : IPlanoBiblicoRepository
                 .Select(x => new PlanoBiblicoCalendarDay(x.Dia, x.Progresso)).ToArray());
     }
 
+    public async Task<PlanoBiblicoCalendarSnapshot?> GetCalendarSnapshotAsync(
+        Guid planoId, Guid usuarioId, CancellationToken cancellationToken)
+    {
+        var rows = await (
+            from plano in _db.PlanosBiblicosUsuario
+            where plano.Id == planoId && plano.UsuarioId == usuarioId
+            join dia in _db.PlanosBiblicosDias on plano.Id equals dia.PlanoBiblicoUsuarioId into dias
+            from dia in dias.DefaultIfEmpty()
+            join progresso in _db.ProgressosLeitura.Where(x => x.UsuarioId == usuarioId)
+                on dia.Id equals progresso.PlanoBiblicoDiaId into progressos
+            from progresso in progressos.DefaultIfEmpty()
+            orderby dia.DiaNumero, dia.Id
+            select new
+            {
+                plano.Id, plano.DataInicio, plano.DataFimPrevista, plano.Ativo, plano.Status,
+                DiaId = dia == null ? (Guid?)null : dia.Id,
+                DiaNumero = dia == null ? (int?)null : dia.DiaNumero,
+                dia.DataPrevista,
+                ProgressoId = progresso == null ? (Guid?)null : progresso.Id,
+                Concluido = progresso == null ? (bool?)null : progresso.Concluido,
+                ConcluidoEm = progresso == null ? null : progresso.ConcluidoEm,
+                CriadoEm = progresso == null ? (DateTime?)null : progresso.CriadoEm,
+                AtualizadoEm = progresso == null ? null : progresso.AtualizadoEm
+            }).ToListAsync(cancellationToken);
+
+        if (rows.Count == 0) return null;
+
+        var first = rows[0];
+        return new PlanoBiblicoCalendarSnapshot(
+            new CalendarPlan(first.Id, first.DataInicio, first.DataFimPrevista, first.Ativo, first.Status),
+            rows.Where(x => x.DiaId.HasValue).Select(x => new CalendarDay(
+                x.DiaId!.Value, x.DiaNumero!.Value, x.DataPrevista,
+                x.ProgressoId is { } id
+                    ? new CalendarProgress(id, x.Concluido!.Value, x.ConcluidoEm, x.CriadoEm!.Value, x.AtualizadoEm)
+                    : null)).ToArray());
+    }
+
     public async Task<IReadOnlyList<PlanoBiblicoDiaResponse>> ListDiaResponsesAsync(Guid planoId, Guid usuarioId, CancellationToken cancellationToken = default) => await _db.PlanosBiblicosDias
         .AsNoTracking()
         .Where(x => x.PlanoBiblicoUsuarioId == planoId && x.PlanoBiblicoUsuario.UsuarioId == usuarioId)

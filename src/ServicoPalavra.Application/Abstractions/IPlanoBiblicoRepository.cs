@@ -10,6 +10,7 @@ public interface IPlanoBiblicoRepository
     Task<(PlanoBiblicoUsuario Plano, int DiasEmAtraso)?> GetAtivoComAtrasosAsync(Guid usuarioId, DateOnly today, CancellationToken cancellationToken);
     Task<PlanoBiblicoUsuario?> GetByIdAsync(Guid id, Guid usuarioId, CancellationToken cancellationToken = default);
     Task<PlanoBiblicoCalendarState?> GetCalendarAsync(Guid planoId, Guid usuarioId, bool forUpdate, CancellationToken cancellationToken);
+    Task<PlanoBiblicoCalendarSnapshot?> GetCalendarSnapshotAsync(Guid planoId, Guid usuarioId, CancellationToken cancellationToken);
     Task<IReadOnlyList<PlanoBiblicoDiaResponse>> ListDiaResponsesAsync(Guid planoId, Guid usuarioId, CancellationToken cancellationToken = default);
     Task<PlanoBiblicoDiaResponse?> GetDiaResponseAsync(Guid diaId, Guid usuarioId, CancellationToken cancellationToken = default);
     Task<PlanoBiblicoDia?> GetDiaAsync(Guid diaId, Guid usuarioId, CancellationToken cancellationToken = default);
