@@ -1,0 +1,9 @@
+{"stage":"defaults","pooling":true,"min":0,"max":100,"idle_seconds":300,"lifetime_seconds":3600,"timeout_seconds":15,"command_seconds":30,"reset_disabled":false}
+{"stage":"pool_reuse","logical":20,"physical_pids":1,"open_p50_ms":0.0045,"open_max_ms":82.942,"reset_verified":true}
+{"stage":"pool_cancel","elapsed_ms":151.7274}
+{"stage":"pool_timeout","elapsed_ms":1000.324}
+{"stage":"pool_saturation","logical":8,"physical_pids":2,"wait_p50_ms":170.8277,"wait_max_ms":264.044}
+{"stage":"command_cancel","detected":true}
+{"stage":"pool_transient_failure","detected":true}
+{"stage":"pool_recovery","recovered":true,"different_pid":true}
+{"stage": "wire", "counts": {"physical_connections": 5, "client_bytes": 11052, "server_bytes": 26849, "backend_R": 4, "backend_S": 62, "backend_K": 4, "backend_Z": 70, "frontend_Q": 31, "backend_T": 43, "backend_D": 384, "backend_C": 71, "frontend_P": 36, "frontend_B": 36, "frontend_D": 36, "frontend_E": 36, "frontend_S": 36, "backend_1": 35, "backend_2": 35, "discard_all": 29, "backend_E": 2, "frontend_X": 3}}

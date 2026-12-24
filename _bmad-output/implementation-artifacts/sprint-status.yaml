@@ -52,3 +52,8 @@ stories:
     priority: P1
     status: review
     title: "Conteúdos e paginação"
+
+  entrega-3.4.5-conexoes-indices-consumo:
+    priority: P1
+    status: review
+    title: "Conexões, índices e consumo"

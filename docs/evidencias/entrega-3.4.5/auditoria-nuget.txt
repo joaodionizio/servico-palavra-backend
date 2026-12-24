@@ -1,0 +1,10 @@
+
+As fontes a seguir foram usadas:
+   https://api.nuget.org/v3/index.json
+
+O projeto fornecido `ServicoPalavra.Api` não tem nenhum pacote vulnerável, considerando as fontes atuais.
+O projeto fornecido `ServicoPalavra.Application` não tem nenhum pacote vulnerável, considerando as fontes atuais.
+O projeto fornecido `ServicoPalavra.Domain` não tem nenhum pacote vulnerável, considerando as fontes atuais.
+O projeto fornecido `ServicoPalavra.Infrastructure` não tem nenhum pacote vulnerável, considerando as fontes atuais.
+O projeto fornecido `ServicoPalavra.UnitTests` não tem nenhum pacote vulnerável, considerando as fontes atuais.
+O projeto fornecido `ServicoPalavra.IntegrationTests` não tem nenhum pacote vulnerável, considerando as fontes atuais.

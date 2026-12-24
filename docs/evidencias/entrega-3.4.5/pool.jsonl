@@ -1,0 +1,6 @@
+{"stage":"pool_reuse","logical":20,"physical_pids":1,"open_p50_ms":0.0016,"open_max_ms":46.1072,"reset_verified":true}
+{"stage":"pool_cancel","elapsed_ms":152.4663}
+{"stage":"pool_timeout","elapsed_ms":1001.5915}
+{"stage":"pool_saturation","logical":8,"physical_pids":2,"wait_p50_ms":174.8491,"wait_max_ms":262.5878}
+{"stage":"pool_transient_failure","detected":true}
+{"stage":"pool_recovery","recovered":true,"different_pid":true}
