@@ -5,10 +5,13 @@ using System.Reflection;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 using ServicoPalavra.Api.Middleware;
+using ServicoPalavra.Api.Observability;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using ServicoPalavra.Api.RateLimiting;
 using ServicoPalavra.Api.Services;
 using ServicoPalavra.Application;
@@ -60,7 +63,14 @@ var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions
     EnvironmentName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
 });
 builder.WebHost.UseKestrel();
-builder.Logging.AddConsole();
+builder.Logging.ClearProviders();
+builder.Logging.AddJsonConsole(options => options.JsonWriterOptions = new System.Text.Json.JsonWriterOptions { Indented = false });
+// Framework request, SQL and exception logs may contain paths, SQL or values.
+builder.Logging.AddFilter("Microsoft", LogLevel.None);
+builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.None);
+builder.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.None);
+builder.Logging.AddFilter("System", LogLevel.None);
+builder.Logging.AddFilter("Npgsql", LogLevel.None);
 StartupTrace("Builder criado.");
 builder.Configuration
     .AddJsonFile("appsettings.json", optional: true, reloadOnChange: false)
@@ -118,6 +128,17 @@ builder.Services.AddSwaggerGen(options =>
 StartupTrace("Swagger configurado.");
 
 builder.Services.AddHealthChecks();
+builder.Services.AddRequestTimeouts(options => options.DefaultPolicy = new RequestTimeoutPolicy
+{
+    Timeout = TimeSpan.FromSeconds(Math.Clamp(builder.Configuration.GetValue("Resilience:ReadTimeoutSeconds", 85), 1, 85)),
+    TimeoutStatusCode = StatusCodes.Status504GatewayTimeout
+});
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<OperationalTelemetry>();
+builder.Services.AddSingleton<OperationalLogBudget>();
+builder.Services.AddSingleton<IInterceptor, CommandDiagnostics>();
+builder.Services.AddSingleton<IInterceptor, ConnectionDiagnostics>();
+builder.Services.AddHostedService<ProcessTelemetryService>();
 builder.Services.AddSingleton<RequestDrain>();
 builder.Services.AddSingleton<MaintenanceGate>();
 builder.Services.AddCors(options =>
@@ -316,39 +337,59 @@ var isEfTool = Assembly.GetEntryAssembly()?.GetName().Name == "ef";
 StartupTrace("Aplicacao configurada; iniciando bootstrap de banco.");
 if (!EF.IsDesignTime && !isEfTool)
 {
-    var databaseBootstrapTimer = Stopwatch.StartNew();
-    using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    var databaseProvider = (app.Configuration["DATABASE_PROVIDER"] ?? "sqlite").Trim().ToLowerInvariant();
-    if (app.Environment.IsEnvironment("Testing") || databaseProvider == "sqlite")
+    var bootstrapStage = "database_schema";
+    try
     {
-        StartupTrace("Executando EnsureCreated para SQLite/Testing.");
-        await db.Database.EnsureCreatedAsync();
+        var databaseBootstrapTimer = Stopwatch.StartNew();
+        var stageTimer = Stopwatch.StartNew();
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var databaseProvider = (app.Configuration["DATABASE_PROVIDER"] ?? "sqlite").Trim().ToLowerInvariant();
+        if (app.Environment.IsEnvironment("Testing") || databaseProvider == "sqlite")
+        {
+            StartupTrace("Executando EnsureCreated para SQLite/Testing.");
+            await db.Database.EnsureCreatedAsync();
+        }
+        else
+        {
+            StartupTrace("Executando Migrate para provider relacional configurado.");
+            await db.Database.MigrateAsync();
+        }
+
+        app.Logger.LogInformation(new EventId(3302, "BootstrapStage"),
+            "Bootstrap {Stage} {DurationMs}", "database_schema", Math.Round(stageTimer.Elapsed.TotalMilliseconds, 1));
+        stageTimer.Restart();
+        bootstrapStage = "seed";
+        StartupTrace("Executando seed de roles/admin.");
+        await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync();
+
+        app.Logger.LogInformation(new EventId(3302, "BootstrapStage"),
+            "Bootstrap {Stage} {DurationMs}", "seed", Math.Round(stageTimer.Elapsed.TotalMilliseconds, 1));
+
+        if (importBaseBiblicaV2)
+        {
+            bootstrapStage = "import";
+            var configuredImportPath = app.Configuration["base-biblica-v2-path"]
+                ?? "docs/examples/base-biblica-capitulos-com-versiculos.v2.json";
+            var importPath = ResolveOperationalFilePath(app.Environment.ContentRootPath, configuredImportPath);
+            var result = await scope.ServiceProvider.GetRequiredService<BaseBiblicaV2Importer>().ImportAsync(importPath);
+            Console.WriteLine($"BaseBiblica V2 importada: processados={result.Processed}; inseridos={result.Inserted}; atualizados={result.Updated}.");
+        }
+
+        databaseBootstrapTimer.Stop();
+        app.Logger.LogInformation(
+            "Database bootstrap completed in {ElapsedMs:0.0} ms using provider {DatabaseProvider}",
+            databaseBootstrapTimer.Elapsed.TotalMilliseconds,
+            databaseProvider);
+        StartupTrace("Bootstrap de banco concluido.");
     }
-    else
+    catch (Exception) when (!app.Environment.IsEnvironment("Testing"))
     {
-        StartupTrace("Executando Migrate para provider relacional configurado.");
-        await db.Database.MigrateAsync();
+        app.Logger.LogCritical(new EventId(3305, "BootstrapFailure"),
+            "Bootstrap failed {Stage}", bootstrapStage);
+        Environment.ExitCode = 1;
+        return;
     }
-
-    StartupTrace("Executando seed de roles/admin.");
-    await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync();
-
-    if (importBaseBiblicaV2)
-    {
-        var configuredImportPath = app.Configuration["base-biblica-v2-path"]
-            ?? "docs/examples/base-biblica-capitulos-com-versiculos.v2.json";
-        var importPath = ResolveOperationalFilePath(app.Environment.ContentRootPath, configuredImportPath);
-        var result = await scope.ServiceProvider.GetRequiredService<BaseBiblicaV2Importer>().ImportAsync(importPath);
-        Console.WriteLine($"BaseBiblica V2 importada: processados={result.Processed}; inseridos={result.Inserted}; atualizados={result.Updated}.");
-    }
-
-    databaseBootstrapTimer.Stop();
-    app.Logger.LogInformation(
-        "Database bootstrap completed in {ElapsedMs:0.0} ms using provider {DatabaseProvider}",
-        databaseBootstrapTimer.Elapsed.TotalMilliseconds,
-        databaseProvider);
-    StartupTrace("Bootstrap de banco concluido.");
 }
 
 if (importBaseBiblicaV2)
@@ -363,6 +404,10 @@ if (trustedClientIdentity is not null)
     app.Use((context, next) => trustedClientIdentity.InvokeAsync(context, next, maintenance.Mode == MaintenanceMode.Restricted));
 }
 app.Use(maintenanceGate.VerifyTransportAsync);
+// Writes keep their existing execution semantics. Read deadlines propagate
+// RequestAborted to EF and the database provider.
+app.UseWhen(context => HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method),
+    branch => branch.UseRequestTimeouts());
 
 if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
 {
@@ -420,7 +465,16 @@ app.Logger.LogInformation(
 if (!EF.IsDesignTime && !isEfTool)
 {
     StartupTrace("Chamando app.Run().");
-    app.Run();
+    try
+    {
+        app.Run();
+    }
+    catch (Exception) when (!app.Environment.IsEnvironment("Testing"))
+    {
+        app.Logger.LogCritical(new EventId(3305, "BootstrapFailure"),
+            "Application failed {Stage}", "host_start_or_run");
+        Environment.ExitCode = 1;
+    }
 }
 
 public partial class Program;

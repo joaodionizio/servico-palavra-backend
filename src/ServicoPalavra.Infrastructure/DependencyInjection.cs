@@ -62,7 +62,12 @@ public static class DependencyInjection
 
         if (isPostgres)
         {
-            services.AddDbContext<DataProtectionDbContext>(ConfigureDatabase);
+            services.AddDbContext<DataProtectionDbContext>((serviceProvider, options) =>
+            {
+                ConfigureDatabase(options);
+                var interceptors = serviceProvider.GetServices<IInterceptor>().ToArray();
+                if (interceptors.Length > 0) options.AddInterceptors(interceptors);
+            });
             dataProtection.PersistKeysToDbContext<DataProtectionDbContext>();
 
             var certificateBase64 = configuration["DATA_PROTECTION_CERTIFICATE_BASE64"];

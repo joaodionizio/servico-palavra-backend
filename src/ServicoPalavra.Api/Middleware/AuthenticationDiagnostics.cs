@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using ServicoPalavra.Api.RateLimiting;
+using ServicoPalavra.Api.Observability;
 
 namespace ServicoPalavra.Api.Middleware;
 
@@ -48,7 +49,8 @@ internal sealed class AuthenticationDiagnostics
     {
         context.Features.Set(new Failure(reason));
         if (IsRevalidation(context)) return;
-        FailureLog(Logger(context), reason, GetCorrelationId(context), context.Response.StatusCode, null);
+        if (context.RequestServices.GetRequiredService<OperationalLogBudget>().Auth())
+            FailureLog(Logger(context), reason, GetCorrelationId(context), context.Response.StatusCode, null);
     }
 
     internal static void RecordRevalidation(HttpContext context, double durationMs)
@@ -66,7 +68,8 @@ internal sealed class AuthenticationDiagnostics
                 >= 500 => "backend_unavailable",
                 _ => "unexpected_response"
             });
-        RevalidationLog(Logger(context), outcome, GetCorrelationId(context), context.Response.StatusCode, durationMs, null);
+        if (context.RequestServices.GetRequiredService<OperationalLogBudget>().Auth())
+            RevalidationLog(Logger(context), outcome, GetCorrelationId(context), context.Response.StatusCode, durationMs, null);
     }
 
     internal static string GetCorrelationId(HttpContext context)
