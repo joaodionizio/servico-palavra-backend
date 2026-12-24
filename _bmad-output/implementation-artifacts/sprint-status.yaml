@@ -47,3 +47,8 @@ stories:
     priority: P1
     status: review
     title: "Otimização do plano bíblico, calendário e histórico"
+
+  entrega-3.4.4-conteudos-paginacao:
+    priority: P1
+    status: review
+    title: "Conteúdos e paginação"

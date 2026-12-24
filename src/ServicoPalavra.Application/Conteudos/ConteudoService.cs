@@ -31,7 +31,7 @@ public sealed class ConteudoService : IConteudoService
         var skip = (page - 1) * pageSize;
         var (items, total) = await _conteudos.ListPublicadosAsync(query.Busca, query.CategoriaSlug, query.Tipo, skip, pageSize, cancellationToken);
         var totalPages = total == 0 ? 0 : (int)Math.Ceiling(total / (double)pageSize);
-        return new PagedResponse<ConteudoResumoResponse>(items.Select(ToResumoResponse).ToList(), page, pageSize, total, totalPages);
+        return new PagedResponse<ConteudoResumoResponse>(items, page, pageSize, total, totalPages);
     }
 
     public async Task<PagedResponse<ConteudoAdminResumoResponse>> ListAdminAsync(ConteudoAdminListQuery query, CancellationToken cancellationToken = default)
@@ -41,7 +41,7 @@ public sealed class ConteudoService : IConteudoService
         var skip = (page - 1) * pageSize;
         var (items, total) = await _conteudos.ListAdminAsync(query.Busca, query.CategoriaSlug, query.Tipo, query.Publicado, skip, pageSize, cancellationToken);
         var totalPages = total == 0 ? 0 : (int)Math.Ceiling(total / (double)pageSize);
-        return new PagedResponse<ConteudoAdminResumoResponse>(items.Select(ToAdminResumoResponse).ToList(), page, pageSize, total, totalPages);
+        return new PagedResponse<ConteudoAdminResumoResponse>(items, page, pageSize, total, totalPages);
     }
 
     public async Task<ConteudoResponse> GetAsync(Guid id, bool includePrivate = false, CancellationToken cancellationToken = default) =>
@@ -255,10 +255,6 @@ public sealed class ConteudoService : IConteudoService
             ?? throw new AppException("Categoria nao encontrada.", 404);
     }
 
-    private static ConteudoResumoResponse ToResumoResponse(Conteudo conteudo) =>
-        new(conteudo.Id, conteudo.Titulo, conteudo.Slug, conteudo.Resumo, conteudo.Tipo, conteudo.Origem, conteudo.Url, conteudo.UrlThumbnail, conteudo.DuracaoMinutos, conteudo.CategoriaConteudoId, conteudo.CategoriaConteudo?.Nome, conteudo.Destaque, conteudo.PublicadoEm);
-    private static ConteudoAdminResumoResponse ToAdminResumoResponse(Conteudo conteudo) =>
-        new(conteudo.Id, conteudo.Titulo, conteudo.Slug, conteudo.Resumo, conteudo.Tipo, conteudo.Origem, conteudo.UrlThumbnail, conteudo.DuracaoMinutos, conteudo.CategoriaConteudoId, conteudo.CategoriaConteudo?.Nome, conteudo.Publicado, conteudo.Destaque, conteudo.Ordem, conteudo.PublicadoEm);
     private static ConteudoResponse ToResponse(Conteudo conteudo) =>
         new(conteudo.Id, conteudo.Titulo, conteudo.Slug, conteudo.Descricao, conteudo.Resumo, conteudo.Tipo, conteudo.Origem, conteudo.Url, conteudo.UrlThumbnail, conteudo.DuracaoMinutos, conteudo.CategoriaConteudoId, conteudo.CategoriaConteudo?.Nome, conteudo.Publicado, conteudo.Destaque, conteudo.Ordem, conteudo.PublicadoEm);
     private static ConteudoDetalheResponse ToDetalheResponse(Conteudo conteudo, bool favorito, bool concluido) =>

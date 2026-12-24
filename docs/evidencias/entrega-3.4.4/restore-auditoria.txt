@@ -1,0 +1,7 @@
+  Determinando os projetos a serem restaurados...
+  /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/src/ServicoPalavra.Application/ServicoPalavra.Application.csproj restaurado (em 48 ms).
+  /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/src/ServicoPalavra.Domain/ServicoPalavra.Domain.csproj restaurado (em 872 ms).
+  /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/tests/ServicoPalavra.UnitTests/ServicoPalavra.UnitTests.csproj restaurado (em 878 ms).
+  /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/tests/ServicoPalavra.IntegrationTests/ServicoPalavra.IntegrationTests.csproj restaurado (em 880 ms).
+  /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/src/ServicoPalavra.Api/ServicoPalavra.Api.csproj restaurado (em 894 ms).
+  /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/src/ServicoPalavra.Infrastructure/ServicoPalavra.Infrastructure.csproj restaurado (em 894 ms).
