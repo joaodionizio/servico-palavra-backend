@@ -48,7 +48,11 @@ key, queue_key, db_password = (secrets.token_hex(n) for n in (32, 32, 20))
 password = "A9!" + secrets.token_hex(20)
 admin_email = "synthetic-admin@example.invalid"
 api_container = None
-database_port = None
+
+def ensure_storage():
+    if shutil.disk_usage('/').free < 8 * 1024**3:
+        raise RuntimeError('Operational storage margin below 8 GiB.')
+
 
 def run(*parts, input=None):
     # Output may contain local synthetic SQL or container metadata. Keep in memory.
@@ -132,6 +136,7 @@ class Client:
 
 def launch(image, pfx, pfx_password, diagnostic=False):
     global api_container
+    ensure_storage()
     start = time.perf_counter()
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -213,6 +218,12 @@ def resources():
     return values["usage_usec"] / 1_000_000, values["memory.current"], values["memory.peak"]
 
 
+def database_network():
+    output = run("docker", "exec", database, "cat",
+                 "/sys/class/net/eth0/statistics/tx_bytes", "/sys/class/net/eth0/statistics/rx_bytes")
+    return tuple(int(value) for value in output.split())
+
+
 def container_logs():
     if not api_container:
         return b""
@@ -225,7 +236,8 @@ INSERT INTO "Conteudos" ("Id","Titulo","Slug","Tipo","Origem","Url","CriadoPorUs
 SELECT gen_random_uuid(),'Formação '||i,'formacao-lab-'||i,1,1,'https://example.invalid/'||i,'{user}',i<=500,false,now()-i*interval '1 minute',now()
 FROM generate_series(1,525) i;
 INSERT INTO "Favoritos" ("Id","UsuarioId","ConteudoId","CriadoEm")
-SELECT gen_random_uuid(),'{user}',"Id",now() FROM "Conteudos" WHERE "Slug" LIKE 'formacao-lab-%' AND substring("Slug" from '[0-9]+$')::int<=100;
+SELECT gen_random_uuid(),'{user}',"Id",now()-substring("Slug" from '[0-9]+$')::int*interval '1 second'
+FROM "Conteudos" WHERE "Slug" LIKE 'formacao-lab-%' AND substring("Slug" from '[0-9]+$')::int<=100;
 INSERT INTO "ProgressosConteudo" ("Id","UsuarioId","ConteudoId","Status","Percentual","CriadoEm","UltimoAcessoEm")
 SELECT gen_random_uuid(),'{user}',"Id",CASE WHEN substring("Slug" from '[0-9]+$')::int<=50 THEN 3 ELSE 2 END,50,now(),now()
 FROM "Conteudos" WHERE "Slug" LIKE 'formacao-lab-%' AND substring("Slug" from '[0-9]+$')::int<=100;
@@ -292,20 +304,22 @@ def explain_overview(version, user):
 
 
 def measure_route(version, repeat, client, label, path):
-    if shutil.disk_usage('/').free < 8 * 1024**3:
-        raise RuntimeError('Operational storage margin below 8 GiB.')
+    ensure_storage()
     for _ in range(3):
         assert client.request(path)[0] == 200
     sql("SELECT pg_stat_statements_reset();")
+    db_tx0, db_rx0 = database_network()
     cpu0, mem0, peak0 = resources()
     start = time.perf_counter()
     samples = [client.request(path) for _ in range(30)]
     elapsed = time.perf_counter() - start
     cpu1, mem1, peak1 = resources()
+    db_tx1, db_rx1 = database_network()
     assert all(r[0] == 200 for r in samples)
     emit({'stage': 'measure', 'version': version, 'repeat': repeat, 'route': label, 'n': len(samples),
           'http_ms': metrics([r[2] for r in samples]), 'app_ms': metrics([r[3] for r in samples if r[3] is not None]),
           'response_bytes_mean': round(statistics.mean(len(r[1]) for r in samples)),
+          'database_tx_bytes': db_tx1-db_tx0, 'database_rx_bytes': db_rx1-db_rx0,
           'pg': sql_stats(), 'api_cpu_seconds': round(cpu1-cpu0, 4),
           'api_cpu_percent_one_core': round((cpu1-cpu0)/elapsed*100, 2),
           'api_memory_before_bytes': mem0, 'api_memory_after_bytes': mem1,
@@ -315,6 +329,7 @@ def measure_route(version, repeat, client, label, path):
 
 
 try:
+    ensure_storage()
     with tempfile.TemporaryDirectory(prefix="sp34-cert-") as private:
         work = Path(private)
         pfx_password = secrets.token_hex(16)
@@ -360,44 +375,52 @@ SELECT gen_random_uuid(),'{user}',"Id",true,now(),now() FROM "PlanosBiblicosDias
 WHERE "PlanoBiblicoUsuarioId"='{active}' AND "DiaNumero" BETWEEN 2 AND 90;
 ''')
             members.append((client, active, historical))
+        no_plan = Client(port, "192.0.2.90")
+        no_plan.register("synthetic-34-no-plan@example.invalid")
         references = [({label: client.ok(path) for label, path in paths.items()},
                        read_state(client, active, historical)) for client, active, historical in members]
         emit({'stage': 'before_readiness', 'ms': cold, 'dataset': '525 contents, 100 favorites and progress per member, 365 active days, 90 completed'})
-        for repeat, (client, _, _) in enumerate(members):
-            for label, path in paths.items():
-                if not args.diagnostics_only:
-                    measure_route('before', repeat+1, client, label, path)
         stop_api()
-        port, cold = launch(args.after, pfx, pfx_password)
-        for index, (client, active, historical) in enumerate(members):
-            client.port = port
-            assert ({label: client.ok(path) for label, path in paths.items()},
-                    read_state(client, active, historical)) == references[index], 'Response or history changed'
-        emit({'stage': 'after_readiness', 'ms': cold, 'functional_parity': True})
-        for repeat, (client, _, _) in enumerate(members):
-            for label, path in paths.items():
+        for repeat, (client, active, historical) in enumerate(members):
+            order = [('before', args.before), ('after', args.after)]
+            if repeat % 2:
+                order.reverse()
+            for version, image in order:
+                port, cold = launch(image, pfx, pfx_password)
+                client.port = port
+                assert ({label: client.ok(path) for label, path in paths.items()},
+                        read_state(client, active, historical)) == references[repeat], 'Response or history changed'
+                emit({'stage': 'readiness', 'version': version, 'repeat': repeat+1,
+                      'ms': cold, 'functional_parity': True})
                 if not args.diagnostics_only:
-                    measure_route('after', repeat+1, client, label, path)
-        stop_api()
+                    for label, path in paths.items():
+                        measure_route(version, repeat+1, client, label, path)
+                stop_api()
         for version, image in [('before', args.before), ('after', args.after)]:
             port, _ = launch(image, pfx, pfx_password, diagnostic=True)
             client = members[0][0]
             client.port = port
+            no_plan.port = port
             _, active, historical = members[0]
             diagnostic_paths = dict(paths)
             diagnostic_paths.update({
+                'dashboard_no_plan': '/api/dashboard/me',
                 'plan_active': '/api/planos-biblicos/me/ativo',
                 'plan_history': '/api/planos-biblicos/me/historico',
+                'plan_by_id': f'/api/planos-biblicos/{active}',
                 'plan_days': f'/api/planos-biblicos/{active}/dias',
                 'plan_historical_days': f'/api/planos-biblicos/{historical}/dias',
                 'calendar_delays': f'/api/planos-biblicos/{active}/calendario/atrasos',
+                'calendar_simulation': f'/api/planos-biblicos/{active}/calendario/simulacao',
                 'reading_position': '/api/planos-biblicos/progresso/posicao-atual',
             })
             for label, path in diagnostic_paths.items():
+                ensure_storage()
                 sql("SELECT pg_stat_statements_reset();")
-                result = client.request(path)
+                target = no_plan if label == 'dashboard_no_plan' else client
+                result = target.request(path)
                 assert result[0] == 200, f'{label}: HTTP {result[0]}'
-                correlation = client.last_correlation
+                correlation = target.last_correlation
                 time.sleep(.15)
                 events = []
                 for line in container_logs().splitlines():

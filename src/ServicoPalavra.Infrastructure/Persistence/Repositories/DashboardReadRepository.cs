@@ -18,9 +18,6 @@ public sealed class DashboardReadRepository : IDashboardReadRepository
         var formacoes = await ListFormacoesRecentesAsync(cancellationToken);
         var favoritosRecentes = await ListFavoritosRecentesAsync(usuarioId, cancellationToken);
         var conteudosComProgresso = await ListConteudosComProgressoAsync(usuarioId, cancellationToken);
-        var leituraHoje = overview.Plano is null
-            ? null
-            : await GetProximaLeituraAsync(usuarioId, overview.Plano.Id, cancellationToken);
         var percentualPlano = overview.Plano?.Percentual ?? 0m;
 
         return new DashboardMeResponse(
@@ -31,7 +28,7 @@ public sealed class DashboardReadRepository : IDashboardReadRepository
             favoritosRecentes,
             conteudosComProgresso,
             overview.Plano,
-            leituraHoje,
+            overview.ProximaLeitura,
             new DashboardEstatisticasResponse(overview.Favoritos, overview.Concluidos, percentualPlano));
     }
 
@@ -67,13 +64,22 @@ public sealed class DashboardReadRepository : IDashboardReadRepository
                     : _db.ProgressosLeitura.Count(p =>
                         p.UsuarioId == usuarioId &&
                         p.Concluido &&
-                        p.PlanoBiblicoDia.PlanoBiblicoUsuarioId == plano.Id)
+                        p.PlanoBiblicoDia.PlanoBiblicoUsuarioId == plano.Id),
+                ProximaLeitura = _db.DiasPendentes(usuarioId)
+                    .Where(dia => dia.PlanoBiblicoUsuario.UsuarioId == usuarioId
+                        && dia.PlanoBiblicoUsuario.Ativo
+                        && dia.PlanoBiblicoUsuario.Status == StatusPlanoBiblico.Ativo
+                        && plano != null && dia.PlanoBiblicoUsuarioId == plano.Id)
+                    .OrderBy(dia => dia.DiaNumero)
+                    .Select(dia => new DashboardLeituraHojeResponse(
+                        dia.Id, dia.DiaNumero, dia.MesNumero, dia.DataPrevista, dia.LeiturasTexto, dia.SalmoNumero, false))
+                    .FirstOrDefault()
             })
             .FirstOrDefaultAsync(cancellationToken);
 
         if (row is null)
         {
-            return new DashboardOverview(0, 0, null);
+            return new DashboardOverview(0, 0, null, null);
         }
 
         DashboardPlanoBiblicoResumoResponse? planoResponse = null;
@@ -97,7 +103,7 @@ public sealed class DashboardReadRepository : IDashboardReadRepository
             };
         }
 
-        return new DashboardOverview(row.Favoritos, row.Concluidos, planoResponse);
+        return new DashboardOverview(row.Favoritos, row.Concluidos, planoResponse, row.ProximaLeitura);
     }
 
     private async Task<IReadOnlyList<DashboardConteudoResumoResponse>> ListFormacoesRecentesAsync(CancellationToken cancellationToken) =>
@@ -195,17 +201,9 @@ public sealed class DashboardReadRepository : IDashboardReadRepository
             x.UltimoAcessoEm))
         .ToList();
 
-    private Task<DashboardLeituraHojeResponse?> GetProximaLeituraAsync(Guid usuarioId, Guid planoId, CancellationToken cancellationToken) =>
-        _db.DiasPendentes(usuarioId)
-            .AsNoTracking()
-            .Where(dia => dia.PlanoBiblicoUsuarioId == planoId)
-            .OrderBy(dia => dia.DiaNumero)
-            .Select(dia => new DashboardLeituraHojeResponse(
-                dia.Id, dia.DiaNumero, dia.MesNumero, dia.DataPrevista, dia.LeiturasTexto, dia.SalmoNumero, false))
-            .FirstOrDefaultAsync(cancellationToken);
-
     private sealed record DashboardOverview(
         int Favoritos,
         int Concluidos,
-        DashboardPlanoBiblicoResumoResponse? Plano);
+        DashboardPlanoBiblicoResumoResponse? Plano,
+        DashboardLeituraHojeResponse? ProximaLeitura);
 }

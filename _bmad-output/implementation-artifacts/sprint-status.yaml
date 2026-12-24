@@ -37,3 +37,8 @@ stories:
     priority: P1
     status: review
     title: "Observabilidade geral e resiliência controlada"
+
+  entrega-3.4-otimizacao-backend-postgresql:
+    priority: P1
+    status: review
+    title: "Diagnóstico PostgreSQL e otimização incremental do dashboard"

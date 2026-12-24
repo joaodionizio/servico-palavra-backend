@@ -21,3 +21,23 @@ O runner `tools/benchmark/backend-34.py` utiliza imagens locais, PostgreSQL temp
 A consulta de resumo já agrega contagens de favoritos, conteúdo concluído e plano. As três listas limitam a cinco itens. A próxima leitura era uma consulta adicional quando havia plano ativo. Conteúdos conta e pagina resultados, com includes de categoria e criador. Calendário e histórico mantêm seus fluxos existentes. A sondagem de uma requisição por rota observou 2 comandos em plano ativo, histórico, dias, atrasos e posição. A contagem inclui a validação de sessão.
 
 Evidências agregadas e metodologia constam no relatório compartilhado da Entrega 3.4. A otimização candidata é validada na seção seguinte.
+
+## Dashboard 3.4.2
+
+A próxima leitura foi incorporada à projeção do resumo, filtrada pelo usuário e pelo plano ativo. O dashboard usa quatro comandos de negócio com plano ativo, além da validação de sessão. Sem plano, continua com quatro comandos de negócio. A consulta mantém o predicado de progresso por usuário e a ordenação por número do dia.
+
+A análise PostgreSQL mostra WindowAgg e ordenação para a seleção da próxima leitura. O filtro explícito limita a janela aos planos ativos do usuário. O custo deve ser reavaliado em bases maiores antes de qualquer publicação. A instrumentação e os resets do Npgsql permanecem ativos.
+
+## Verificação e revisão
+
+Build Release sem avisos ou erros. Suíte completa em PostgreSQL 18.7 descartável com 4 testes unitários e 331 de integração aprovados. O teste novo cobre isolamento de progresso entre usuários e avanço da próxima leitura após conclusão própria. O benchmark alterna a ordem das versões e verifica equivalência das respostas de calendário, histórico, plano, dashboard e conteúdos.
+
+O runner mede latência, comandos, resets, CPU, memória e tráfego da interface PostgreSQL. O relatório compartilhado `ENTREGA-3.4-relatorio.md` registra os resultados e limites. Parecer local GO para revisão e eventual autorização da 3.4.3. A 3.4.3 ainda não foi iniciada.
+
+## Revisão local
+
+- Arquivos de produto e teste alterados em `DashboardReadRepository.cs` e `DashboardPerformanceTests.cs`.
+- O runner e sua documentação registram a sondagem, a comparação intercalada e o tráfego PostgreSQL.
+- A revisão verificou o filtro de usuário, a ausência de alteração em autenticação, o cenário sem plano e os limites da consulta. O custo da janela em maior escala permanece como risco de desempenho a medir.
+- O benchmark utiliza timestamps distintos para favoritos. Empates continuam sem desempate explícito no contrato atual.
+- Status permanece em `review` para aprovação do usuário. As etapas posteriores continuam pendentes.
