@@ -1,0 +1,2 @@
+{"stage": "terminate_connections", "terminated": 1, "first": {"status": 503, "ms": 3.4584170007292414, "session_cookie": true}, "recovery": [{"status": 200, "ms": 51.669624999703956, "session_cookie": true}]}
+{"stage": "cancel_query", "blocked": 1, "canceled": 1, "response": {"status": 503, "ms": 85.71208299963473, "session_cookie": true}, "recovery": [{"status": 200, "ms": 16.824457999973674, "session_cookie": true}]}

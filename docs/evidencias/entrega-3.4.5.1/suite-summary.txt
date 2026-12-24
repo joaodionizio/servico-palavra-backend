@@ -1,0 +1,2 @@
+Aprovado!  – Com falha:     0, Aprovado:     4, Ignorado:     0, Total:     4, Duração: 137 ms - ServicoPalavra.UnitTests.dll (net10.0)
+Aprovado!  – Com falha:     0, Aprovado:   334, Ignorado:     0, Total:   334, Duração: 1 m 1 s - ServicoPalavra.IntegrationTests.dll (net10.0)

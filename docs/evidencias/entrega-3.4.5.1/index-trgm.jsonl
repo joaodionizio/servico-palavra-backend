@@ -1,0 +1,3 @@
+{"stage": "index_create", "name": "trgm_titulo", "bytes": 1171456, "build_ms": 291.90258299968264}
+{"stage": "index_create", "name": "trgm_resumo", "bytes": 966656, "build_ms": 290.517916000681}
+{"stage": "index_create", "name": "trgm_descricao", "bytes": 1196032, "build_ms": 2603.6671250003565}

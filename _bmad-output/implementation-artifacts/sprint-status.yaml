@@ -57,3 +57,8 @@ stories:
     priority: P1
     status: review
     title: "Conexões, índices e consumo"
+
+  entrega-3.4.5.1-investigacao-complementar:
+    priority: P1
+    status: review
+    title: "Investigação complementar de índices, dashboard e resiliência"

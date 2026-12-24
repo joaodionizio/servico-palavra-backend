@@ -1,0 +1,2 @@
+{"stage": "public_proxy_burst", "mode": "original", "n": 105, "p50_ms": 605.0351669991869, "p95_ms": 7627.884499999709, "max_ms": 7724.062666999998, "bytes": 510825, "statuses": {"200": 105}}
+{"stage": "public_proxy_burst", "mode": "tuned", "n": 105, "p50_ms": 2073.7767919999897, "p95_ms": 4398.192749999907, "max_ms": 4402.035166000132, "bytes": 510825, "statuses": {"200": 105}}
