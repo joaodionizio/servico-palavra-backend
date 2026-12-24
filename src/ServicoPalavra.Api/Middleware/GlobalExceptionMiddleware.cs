@@ -35,6 +35,18 @@ public sealed class GlobalExceptionMiddleware
         {
             if (!context.Response.HasStarted) context.Response.StatusCode = 499;
         }
+        catch (Exception ex) when (DatabaseAvailability.IsUnavailable(ex))
+        {
+            if (context.RequestAborted.IsCancellationRequested)
+            {
+                if (!context.Response.HasStarted) context.Response.StatusCode = 499;
+                return;
+            }
+
+            if (context.Response.HasStarted) throw;
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            await context.Response.WriteAsJsonAsync(ApiResponse.Fail("Serviço temporariamente indisponível."));
+        }
         catch (Exception ex)
         {
             // RequestTimingMiddleware records the bounded, sanitized failure event.

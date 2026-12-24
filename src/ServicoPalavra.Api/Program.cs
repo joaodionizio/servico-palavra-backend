@@ -4,6 +4,7 @@ using System.Text;
 using System.Reflection;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.RateLimiting;
@@ -256,6 +257,14 @@ builder.Services.ConfigureApplicationCookie(options =>
     };
     options.Events.OnRedirectToLogin = async context =>
     {
+        var result = await context.HttpContext.AuthenticateAsync(IdentityConstants.ApplicationScheme);
+        if (DatabaseAvailability.IsUnavailable(result.Failure))
+        {
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            AuthenticationDiagnostics.RecordFailure(context.HttpContext, "backend_unavailable");
+            return;
+        }
+
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
         await AuthenticationDiagnostics.ClassifyChallengeAsync(context.HttpContext);
     };
