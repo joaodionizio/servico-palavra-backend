@@ -1,0 +1,3 @@
+{"stage":"authenticated_navigation","login":200,"dashboard":200,"active":200,"days":365,"delays":200,"simulation":200,"password_recovery":503,"invalid_hmac":403,"spoof_stripped":200}
+{"stage":"outage_recovery","unavailable":503,"failed_write":503,"recovered":200,"same_cookie":true,"unchanged_snapshot":true,"redirected":false}
+{"stage":"revocation","status":401}
