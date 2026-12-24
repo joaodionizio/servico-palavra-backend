@@ -13,3 +13,15 @@ python3 tools/benchmark/backend-container.py \
 ```
 
 Os resultados usados na Entrega 3.3.6 estão na pasta compartilhada `ENTREGA-3.3-evidencias/` do workspace. Consulte o relatório consolidado para metodologia, números, variabilidade e limitações.
+
+## Entrega 3.4
+
+`backend-34.py` compara duas imagens locais da API com dados sintéticos equivalentes em PostgreSQL tmpfs. Requer Docker, Python 3 e OpenSSL. As imagens devem estar disponíveis na mesma arquitetura. A API recebe 2 CPU e 768 MiB, e o banco recebe 1 CPU e 768 MiB, com tmpfs de 512 MiB. O runner verifica a margem livre de 8 GiB antes de cada grupo e remove somente seus containers e sua rede.
+
+```bash
+python3 tools/benchmark/backend-34.py \\
+  --before sp34-api:baseline-arm64 --after sp34-api:candidate-arm64 \\
+  --platform linux/arm64 --db-image sp33-pg:arm64 --repetitions 5 --explain
+```
+
+Cada repetição usa um usuário sintético equivalente para respeitar o rate limiting. São 30 leituras sequenciais por rota e repetição. `--diagnostics-only --repetitions 1` executa a sondagem de comandos e conexões sem a série de latência. `--explain` executa EXPLAIN ANALYZE do resumo em banco descartável com parâmetros sintéticos representativos. As estatísticas PostgreSQL distinguem DISCARD ALL de outros comandos. Os eventos 3301 de diagnóstico usam uma execução separada com limiar reduzido. CPU e memória são valores do cgroup da API, incluindo o processo auxiliar de coleta. As aberturas EF são lógicas e podem reutilizar conexões físicas do pool.
