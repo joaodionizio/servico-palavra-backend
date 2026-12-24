@@ -25,3 +25,11 @@ Tamanhos brutos dos bundles totais precisam usar a medição final em `ENTREGA-3
 ## Conclusão
 
 GO para revisão da Entrega 3.3. NO-GO para iniciar 3.4 até revisar a falha do runtime do laboratório, obter p50/p95 e SQL instrumentados comparáveis e aprovar os critérios de observabilidade. Não houve acesso à produção ou mudança externa. Recuperação segue suspensa. Todos os commits desta entrega estão apenas nas branches locais.
+
+## Complemento de investigação 3.3.6
+
+O bloqueio de benchmark foi classificado. Baseline e instrumentada abortam `-6` quando executadas nativamente no macOS ARM64: `X509CertificateLoader` lança `PlatformNotSupportedException` ao usar `EphemeralKeySet` não suportado nessa plataforma. No Linux .NET 10.0.16 ambas as imagens alcançaram readiness sob cgroup real de 2 CPU/768 MiB. O código 131 histórico não foi reproduzido e não há `docker inspect`/logs preservados; o harness da 3.3 iniciava a API no host e o PostgreSQL em Docker, portanto não se pode afirmar que foi saída de um container da API.
+
+Runner Linux com validação de arquitetura e cgroup em `tools/benchmark/`; cópias e evidências agregadas compartilhadas em `ENTREGA-3.3-evidencias/`. Comparações completas: ARM64 n=12 e AMD64 n=6, 30 requisições por rota/repetição, 3 rotas, PostgreSQL 18.7 sintético. Todos os reads medidos retornaram 200 e as contagens foram idênticas: 4 comandos por auth, 12 por dashboard e 6 por conteúdo. Nenhuma consulta adicional por instrumentação. O limite de RAM não foi atingido; p95/max AMD64 têm jitter de emulação.
+
+Gate final: build Release `--no-restore`, 0 warnings/errors; PostgreSQL 18.7 descartável, 4 unitários +330 integração, zero skips. `tools/verify.sh` permaneceu sem saída no restore forçado por mais de 2m30s; build/teste foram concluídos usando assets restaurados localmente. Nenhuma fonte da aplicação, schema, frontend ou infraestrutura foi alterada. Parecer: GO para a Entrega 3.4, que continua não iniciada.
