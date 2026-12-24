@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using Microsoft.AspNetCore.ResponseCompression;
+using System.IO.Compression;
 using System.Globalization;
 using System.Text;
 using System.Reflection;
@@ -101,6 +103,15 @@ if (importBaseBiblicaV2)
 }
 
 builder.Services.AddControllers();
+builder.Services.AddResponseCompression(options =>
+{
+    // O middleware é aplicado somente aos calendários abaixo. Esses GETs não
+    // incluem tokens nem refletem parâmetros da requisição no corpo.
+    options.EnableForHttps = true;
+    options.Providers.Add<GzipCompressionProvider>();
+    options.MimeTypes = ["application/json"];
+});
+builder.Services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -433,6 +444,13 @@ app.UseAuthentication();
 app.Use(maintenanceGate.AuthorizeOperatorAsync);
 app.UseRateLimiter();
 app.UseAuthorization();
+
+// Apenas os corpos grandes de calendário negociam gzip.
+app.UseWhen(context => HttpMethods.IsGet(context.Request.Method) &&
+    (context.Request.Path.StartsWithSegments("/api/planos-biblicos/me/ativo/cronograma") ||
+     (context.Request.Path.StartsWithSegments("/api/planos-biblicos") &&
+      context.Request.Path.Value?.EndsWith("/dias", StringComparison.Ordinal) == true)),
+    branch => branch.UseResponseCompression());
 
 app.Use(async (context, next) =>
 {

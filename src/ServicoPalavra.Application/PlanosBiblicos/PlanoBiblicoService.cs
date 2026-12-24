@@ -36,6 +36,24 @@ public sealed class PlanoBiblicoService : IPlanoBiblicoService
             : null;
     }
 
+    public Task<PlanoBiblicoCronogramaResponse?> GetCronogramaAtivoAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+        _planos.ReadSnapshotAsync<PlanoBiblicoCronogramaResponse?>(async () =>
+        {
+            var plano = await GetAtivoAsync(usuarioId, cancellationToken);
+            if (plano is null) return null;
+            var dias = await _planos.ListDiaResponsesAsync(plano.Id, usuarioId, cancellationToken);
+            return new(plano, dias);
+        }, cancellationToken);
+
+    public Task<PlanoBiblicoResumoResponse?> GetResumoAtivoAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+        _planos.ReadSnapshotAsync<PlanoBiblicoResumoResponse?>(async () =>
+        {
+            var plano = await GetAtivoAsync(usuarioId, cancellationToken);
+            if (plano is null) return null;
+            var resumo = await _planos.GetResumoDiasAsync(plano.Id, usuarioId, cancellationToken);
+            return new(plano, resumo.Total, resumo.Concluidos, resumo.Sequencia, resumo.Proxima, resumo.Primeiros);
+        }, cancellationToken);
+
     public Task<PlanoBiblicoResponse> CriarAsync(Guid usuarioId, CriarPlanoBiblicoRequest request, CancellationToken cancellationToken = default)
     {
         var instant = _clock.GetCurrent();

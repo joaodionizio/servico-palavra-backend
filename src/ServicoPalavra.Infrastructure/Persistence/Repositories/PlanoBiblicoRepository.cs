@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 using ServicoPalavra.Application.Abstractions;
 using ServicoPalavra.Application.PlanosBiblicos;
 using ServicoPalavra.Domain.Entities;
@@ -10,6 +11,17 @@ public sealed class PlanoBiblicoRepository : IPlanoBiblicoRepository
 {
     private readonly AppDbContext _db;
     public PlanoBiblicoRepository(AppDbContext db) => _db = db;
+
+    public async Task<T> ReadSnapshotAsync<T>(Func<Task<T>> read, CancellationToken cancellationToken)
+    {
+        // Plano, progresso e dias devem representar o mesmo instante mesmo se
+        // outra sessão concluir uma leitura ou substituir o plano durante a consulta.
+        var isolation = _db.Database.IsNpgsql() ? IsolationLevel.RepeatableRead : IsolationLevel.Serializable;
+        await using var transaction = await _db.Database.BeginTransactionAsync(isolation, cancellationToken);
+        var result = await read();
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
 
     public async Task LockUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default)
     {
@@ -109,9 +121,11 @@ public sealed class PlanoBiblicoRepository : IPlanoBiblicoRepository
                     : null)).ToArray());
     }
 
-    public async Task<IReadOnlyList<PlanoBiblicoDiaResponse>> ListDiaResponsesAsync(Guid planoId, Guid usuarioId, CancellationToken cancellationToken = default) => await _db.PlanosBiblicosDias
+    private IQueryable<PlanoBiblicoDiaResponse> DiasResponse(Guid planoId, Guid usuarioId, bool apenasPendentes = false) => _db.PlanosBiblicosDias
         .AsNoTracking()
         .Where(x => x.PlanoBiblicoUsuarioId == planoId && x.PlanoBiblicoUsuario.UsuarioId == usuarioId)
+        .Where(x => !apenasPendentes || !_db.ProgressosLeitura.Any(
+            p => p.UsuarioId == usuarioId && p.PlanoBiblicoDiaId == x.Id && p.Concluido))
         .OrderBy(x => x.DiaNumero)
         .Select(x => new PlanoBiblicoDiaResponse(
             x.Id,
@@ -120,8 +134,31 @@ public sealed class PlanoBiblicoRepository : IPlanoBiblicoRepository
             x.DataPrevista,
             x.LeiturasTexto,
             x.SalmoNumero,
-            _db.ProgressosLeitura.Any(p => p.UsuarioId == usuarioId && p.PlanoBiblicoDiaId == x.Id && p.Concluido)))
-        .ToListAsync(cancellationToken);
+            _db.ProgressosLeitura.Any(p => p.UsuarioId == usuarioId && p.PlanoBiblicoDiaId == x.Id && p.Concluido)));
+
+    public async Task<IReadOnlyList<PlanoBiblicoDiaResponse>> ListDiaResponsesAsync(Guid planoId, Guid usuarioId, CancellationToken cancellationToken = default) =>
+        await DiasResponse(planoId, usuarioId).ToListAsync(cancellationToken);
+
+    public async Task<(int Total, int Concluidos, int Sequencia, PlanoBiblicoDiaResponse? Proxima, IReadOnlyList<PlanoBiblicoDiaResponse> Primeiros)>
+        GetResumoDiasAsync(Guid planoId, Guid usuarioId, CancellationToken cancellationToken = default)
+    {
+        var dias = _db.PlanosBiblicosDias.AsNoTracking()
+            .Where(d => d.PlanoBiblicoUsuarioId == planoId && d.PlanoBiblicoUsuario.UsuarioId == usuarioId);
+        var total = await dias.CountAsync(cancellationToken);
+        var concluidos = await dias.CountAsync(d => _db.ProgressosLeitura.Any(
+            p => p.UsuarioId == usuarioId && p.PlanoBiblicoDiaId == d.Id && p.Concluido), cancellationToken);
+        var primeiros = await DiasResponse(planoId, usuarioId).Take(7).ToListAsync(cancellationToken);
+        var proxima = primeiros.FirstOrDefault(d => !d.Concluido);
+        if (proxima is null && concluidos < total)
+        {
+            proxima = await DiasResponse(planoId, usuarioId, apenasPendentes: true).FirstOrDefaultAsync(cancellationToken);
+        }
+        var sequencia = proxima is null ? total
+            : primeiros.FindIndex(d => d.Id == proxima.Id);
+        if (sequencia < 0 && proxima is not null)
+            sequencia = await dias.CountAsync(d => d.DiaNumero < proxima.DiaNumero, cancellationToken);
+        return (total, concluidos, sequencia, proxima, primeiros);
+    }
     public Task<PlanoBiblicoDiaResponse?> GetDiaResponseAsync(Guid diaId, Guid usuarioId, CancellationToken cancellationToken = default) => _db.PlanosBiblicosDias
         .AsNoTracking()
         .Where(x => x.Id == diaId && x.PlanoBiblicoUsuario.UsuarioId == usuarioId)

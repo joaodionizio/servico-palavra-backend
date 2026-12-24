@@ -28,6 +28,16 @@ public sealed class PlanosBiblicosController : ApiControllerBase
     public async Task<IActionResult> MeuAtivo(CancellationToken cancellationToken) =>
         OkResponse(await _planos.GetAtivoAsync(CurrentUserId(_currentUser), cancellationToken));
 
+    [HttpGet("api/planos-biblicos/me/ativo/cronograma")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> CronogramaAtivo(CancellationToken cancellationToken) =>
+        OkResponse(await _planos.GetCronogramaAtivoAsync(CurrentUserId(_currentUser), cancellationToken));
+
+    [HttpGet("api/planos-biblicos/me/ativo/resumo")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> ResumoAtivo(CancellationToken cancellationToken) =>
+        OkResponse(await _planos.GetResumoAtivoAsync(CurrentUserId(_currentUser), cancellationToken));
+
     [HttpGet("api/planos-biblicos/me/historico")]
     public async Task<IActionResult> Historico(CancellationToken cancellationToken) =>
         OkResponse(await _planos.GetHistoricoAsync(CurrentUserId(_currentUser), cancellationToken));
@@ -47,6 +57,7 @@ public sealed class PlanosBiblicosController : ApiControllerBase
         OkResponse(await _planos.GetAsync(CurrentUserId(_currentUser), id, cancellationToken));
 
     [HttpGet("api/planos-biblicos/{id:guid}/dias")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Dias(Guid id, CancellationToken cancellationToken) =>
         OkResponse(await _planos.ListDiasAsync(CurrentUserId(_currentUser), id, cancellationToken));
 

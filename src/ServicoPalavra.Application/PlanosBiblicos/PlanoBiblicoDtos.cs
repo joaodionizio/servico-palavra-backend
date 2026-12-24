@@ -14,4 +14,8 @@ public sealed record PlanoBiblicoResponse(Guid Id, string Nome, int DuracaoDias,
     public CalendarioAtrasosResumoResponse? CalendarioAtrasos { get; init; }
 }
 public sealed record PlanoBiblicoDiaResponse(Guid Id, int DiaNumero, int MesNumero, DateOnly? DataPrevista, string? LeiturasTexto, int? SalmoNumero, bool Concluido);
+public sealed record PlanoBiblicoCronogramaResponse(PlanoBiblicoResponse Plano, IReadOnlyList<PlanoBiblicoDiaResponse> Dias);
+public sealed record PlanoBiblicoResumoResponse(
+    PlanoBiblicoResponse Plano, int TotalDias, int DiasConcluidos, int Sequencia,
+    PlanoBiblicoDiaResponse? ProximaLeitura, IReadOnlyList<PlanoBiblicoDiaResponse> PrimeirosDias);
 public sealed record PosicaoBiblicaResponse(int UltimaOrdemConcluida, Guid? UltimaBaseBiblicaConcluidaId);
