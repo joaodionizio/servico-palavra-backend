@@ -642,6 +642,19 @@ public sealed class SecurityTests : IClassFixture<SecurityWebApplicationFactory>
         Assert.Equal(fullDays[1].GetProperty("id").GetGuid(), data.GetProperty("proximaLeitura").GetProperty("id").GetGuid());
         Assert.Equal(7, data.GetProperty("primeirosDias").GetArrayLength());
 
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var userId = await db.Users.Where(u => u.Email == "resumo-a@tests.local").Select(u => u.Id).SingleAsync();
+            var repository = scope.ServiceProvider.GetRequiredService<IPlanoBiblicoRepository>();
+            _factory.DashboardCommandCounter.Reset();
+            var result = await repository.GetResumoDiasAsync(id, userId);
+            Assert.Equal(1, _factory.DashboardCommandCounter.Count);
+            Assert.Equal(days.Length, result.Total);
+            Assert.Equal(1, result.Concluidos);
+            Assert.Equal(fullDays[1].GetProperty("id").GetGuid(), result.Proxima?.Id);
+        }
+
         foreach (var day in fullDays.Skip(1).Take(6))
             await EnsureSuccessAsync(await _client.PostAsync($"/api/planos-biblicos/dias/{day.GetProperty("id").GetGuid()}/concluir", null));
         using var later = JsonDocument.Parse(await (await _client.GetAsync(resumo)).Content.ReadAsStringAsync());

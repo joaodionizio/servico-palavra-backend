@@ -33,12 +33,18 @@ public sealed class CommandDiagnostics(IHttpContextAccessor accessor, Operationa
     { Record(data.Duration, true); return Task.CompletedTask; }
 }
 
-public sealed class ConnectionDiagnostics(IHttpContextAccessor accessor, OperationalTelemetry telemetry) : DbConnectionInterceptor
+public sealed class ConnectionDiagnostics(IHttpContextAccessor accessor, OperationalTelemetry telemetry,
+    IConfiguration configuration, ILogger<ConnectionDiagnostics> logger) : DbConnectionInterceptor
 {
+    private readonly bool _startupDiagnostics = string.Equals(configuration["STARTUP_DIAGNOSTICS"], "true", StringComparison.OrdinalIgnoreCase);
+
     private void Record(TimeSpan duration, bool failed)
     {
         accessor.HttpContext?.Features.Get<RequestMeasurements>()?.Connection(duration, failed);
         telemetry.Connection(duration, failed);
+        if (_startupDiagnostics && accessor.HttpContext is null)
+            logger.LogInformation(new EventId(3302, "BootstrapStage"), "Bootstrap {Stage} {DurationMs}",
+                failed ? "database_connection_failed" : "database_connection", Math.Round(duration.TotalMilliseconds, 1));
     }
     public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData data) => Record(data.Duration, false);
     public override Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData data, CancellationToken token = default)

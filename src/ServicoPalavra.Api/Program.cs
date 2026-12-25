@@ -95,6 +95,7 @@ else
 }
 
 StartupTrace("Configuracao carregada.");
+var configurationMs = appStartupTimer.Elapsed.TotalMilliseconds;
 var runMode = builder.Configuration["run-mode"];
 var importBaseBiblicaV2 = string.Equals(runMode, "import-base-biblica-v2", StringComparison.OrdinalIgnoreCase);
 if (importBaseBiblicaV2)
@@ -301,8 +302,21 @@ builder.Services.AddAntiforgery(options =>
 builder.Services.AddAuthorization();
 StartupTrace("Identity, cookies, antiforgery e autorizacao configurados.");
 
+var registrationMs = appStartupTimer.Elapsed.TotalMilliseconds;
 var app = builder.Build();
 StartupTrace("Aplicacao construida.");
+if (startupDiagnostics)
+{
+    app.Logger.LogInformation(new EventId(3302, "BootstrapStage"), "Bootstrap {Stage} {DurationMs}",
+        "configuration", Math.Round(configurationMs, 1));
+    app.Logger.LogInformation(new EventId(3302, "BootstrapStage"), "Bootstrap {Stage} {DurationMs}",
+        "service_registration", Math.Round(registrationMs - configurationMs, 1));
+    app.Logger.LogInformation(new EventId(3302, "BootstrapStage"), "Bootstrap {Stage} {DurationMs}",
+        "host_build", Math.Round(appStartupTimer.Elapsed.TotalMilliseconds - registrationMs, 1));
+    app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation(
+        new EventId(3302, "BootstrapStage"), "Bootstrap {Stage} {DurationMs}",
+        "main_to_host_started", Math.Round(appStartupTimer.Elapsed.TotalMilliseconds, 1)));
+}
 
 app.UseMiddleware<RequestTimingMiddleware>();
 app.UseMiddleware<GlobalExceptionMiddleware>();
@@ -364,6 +378,13 @@ if (!EF.IsDesignTime && !isEfTool)
         var stageTimer = Stopwatch.StartNew();
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        if (startupDiagnostics)
+        {
+            _ = db.Model;
+            app.Logger.LogInformation(new EventId(3302, "BootstrapStage"), "Bootstrap {Stage} {DurationMs}",
+                "context_and_model", Math.Round(stageTimer.Elapsed.TotalMilliseconds, 1));
+            stageTimer.Restart();
+        }
         var databaseProvider = (app.Configuration["DATABASE_PROVIDER"] ?? "sqlite").Trim().ToLowerInvariant();
         if (app.Environment.IsEnvironment("Testing") || databaseProvider == "sqlite")
         {
@@ -483,7 +504,6 @@ app.MapControllers().Finally(endpoint =>
     }
 });
 
-appStartupTimer.Stop();
 app.Logger.LogInformation(
     "Application ready in {ElapsedMs:0.0} ms in environment {EnvironmentName}",
     appStartupTimer.Elapsed.TotalMilliseconds,

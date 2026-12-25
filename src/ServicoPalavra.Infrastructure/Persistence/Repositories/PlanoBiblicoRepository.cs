@@ -144,10 +144,19 @@ public sealed class PlanoBiblicoRepository : IPlanoBiblicoRepository
     {
         var dias = _db.PlanosBiblicosDias.AsNoTracking()
             .Where(d => d.PlanoBiblicoUsuarioId == planoId && d.PlanoBiblicoUsuario.UsuarioId == usuarioId);
-        var total = await dias.CountAsync(cancellationToken);
-        var concluidos = await dias.CountAsync(d => _db.ProgressosLeitura.Any(
-            p => p.UsuarioId == usuarioId && p.PlanoBiblicoDiaId == d.Id && p.Concluido), cancellationToken);
-        var primeiros = await DiasResponse(planoId, usuarioId).Take(7).ToListAsync(cancellationToken);
+        // As contagens são independentes de cada linha e o PostgreSQL pode
+        // executá-las como subconsultas únicas junto dos sete primeiros dias.
+        var rows = await DiasResponse(planoId, usuarioId).Take(7)
+            .Select(dia => new
+            {
+                Dia = dia,
+                Total = dias.Count(),
+                Concluidos = dias.Count(d => _db.ProgressosLeitura.Any(
+                    p => p.UsuarioId == usuarioId && p.PlanoBiblicoDiaId == d.Id && p.Concluido))
+            }).ToListAsync(cancellationToken);
+        var total = rows.FirstOrDefault()?.Total ?? 0;
+        var concluidos = rows.FirstOrDefault()?.Concluidos ?? 0;
+        var primeiros = rows.Select(row => row.Dia).ToList();
         var proxima = primeiros.FirstOrDefault(d => !d.Concluido);
         if (proxima is null && concluidos < total)
         {

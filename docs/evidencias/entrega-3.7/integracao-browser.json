@@ -1,0 +1,27 @@
+{
+  "firstLoginMs": 4378.789042,
+  "warmDashboardMs": 97.62404100000003,
+  "writes": {
+    "login": 2,
+    "logout": 1
+  },
+  "csrfStatuses": [
+    503,
+    503,
+    200,
+    200,
+    200
+  ],
+  "manualRecovery": true,
+  "revokedRedirect": true,
+  "next_local_ready_ms": {
+    "p50": 241.03354200000027,
+    "p95": 274.8246249999999,
+    "max": 274.8246249999999
+  },
+  "next_local_samples_ms": [
+    274.8246249999999,
+    231.83145900000034,
+    241.03354200000027
+  ]
+}
