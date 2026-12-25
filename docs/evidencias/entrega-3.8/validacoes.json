@@ -1,0 +1,33 @@
+{
+  "backend": {
+    "release_build": true,
+    "unit_passed": 4,
+    "integration_postgresql_passed": 335,
+    "skipped": 0
+  },
+  "frontend": {
+    "typecheck": true,
+    "lint_errors": 0,
+    "lint_warnings_existing_images": 3,
+    "production_build_recovery_disabled": true,
+    "e2e_passed": 208,
+    "e2e_recovery_disabled_passed": 1
+  },
+  "ef_snapshots": {
+    "AppDbContext": "unchanged",
+    "DataProtectionDbContext": "unchanged",
+    "tool": "10.0.9",
+    "runtime": "10.0.16"
+  },
+  "audits": {
+    "npm_vulnerabilities": 0,
+    "nuget_vulnerable_packages": 0,
+    "gitleaks": {
+      "backend_findings": 0,
+      "frontend_findings": 0,
+      "redacted": true
+    }
+  },
+  "integration": "Chromium, Next.js, ASP.NET Core e PostgreSQL locais",
+  "amd64": "ELF x86-64 autocontido, inicialização e requisições em emulação"
+}

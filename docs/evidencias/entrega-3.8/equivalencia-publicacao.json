@@ -1,0 +1,43 @@
+{
+  "candidate_files": 360,
+  "verified_files": 360,
+  "only_candidate": [],
+  "only_final": [],
+  "different": [
+    "ServicoPalavra.Api.dll",
+    "ServicoPalavra.Api.pdb",
+    "ServicoPalavra.Application.dll",
+    "ServicoPalavra.Application.pdb",
+    "ServicoPalavra.Domain.dll",
+    "ServicoPalavra.Domain.pdb",
+    "ServicoPalavra.Infrastructure.dll",
+    "ServicoPalavra.Infrastructure.pdb"
+  ],
+  "normalized_assemblies": [
+    {
+      "assembly": "Api",
+      "metadata_equal": true,
+      "method_bodies_equal": true,
+      "resources_equal": true
+    },
+    {
+      "assembly": "Application",
+      "metadata_equal": true,
+      "method_bodies_equal": true,
+      "resources_equal": true
+    },
+    {
+      "assembly": "Domain",
+      "metadata_equal": true,
+      "method_bodies_equal": true,
+      "resources_equal": true
+    },
+    {
+      "assembly": "Infrastructure",
+      "metadata_equal": true,
+      "method_bodies_equal": true,
+      "resources_equal": true
+    }
+  ],
+  "normalization": "GUIDs do m\u00f3dulo e revis\u00f5es Git no atributo AssemblyInformationalVersion. Os PDBs preservam Source Link distinto."
+}
