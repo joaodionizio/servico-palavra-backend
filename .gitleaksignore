@@ -8,3 +8,5 @@ fbfdcd67de69dceef17e5ab578751ecb89655c27:tests/ServicoPalavra.IntegrationTests/P
 04dd17fb77b1dbd33c0e58b868edb73e93745a3b:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:26
 04dd17fb77b1dbd33c0e58b868edb73e93745a3b:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:27
 04dd17fb77b1dbd33c0e58b868edb73e93745a3b:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:173
+# RC V14. Tag Docker local instrumented-arm64 do argumento --after no exemplo da 3.3.
+5b6e5585c67f3f76b04a303fdc1f04707b04d417:tools/benchmark/README.md:generic-api-key:11
