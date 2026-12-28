@@ -47,6 +47,35 @@ public sealed class BiblePlanConcurrencyTests : IClassFixture<ContentTransaction
     }
 
     [PostgreSqlFact]
+    public async Task Invalid_chapter_in_last_batch_rolls_back_the_entire_425_day_plan()
+    {
+        await SeedBibleBaseAsync();
+        using var user = await RegisterAsync();
+        await using var scope = _app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var repository = new PlanoBiblicoRepository(db);
+        var plan = await new BiblePlanGeneratorService(repository).GenerateAsync(
+            user.Id, "Plano", 1, 2, Today, ModoCriacaoPlanoBiblico.NovoDoInicio,
+            PlanoBiblicoConclusoes.Empty, null, FirstInstant.UtcDateTime);
+        Assert.Equal(425, plan.Dias.Count);
+        var links = plan.Dias.SelectMany(d => d.Capitulos).ToArray();
+        Assert.Equal(1215, links.Length);
+        links[^1].BaseBiblicaId = Guid.NewGuid();
+
+        var failure = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            db.ExecuteInTransactionAsync(async () =>
+            {
+                await repository.LockUsuarioAsync(user.Id);
+                await repository.InsertPlanAsync(plan, CancellationToken.None);
+            }));
+        Assert.Equal(Npgsql.PostgresErrorCodes.ForeignKeyViolation, failure.SqlState);
+        db.ChangeTracker.Clear();
+        Assert.False(await db.PlanosBiblicosUsuario.AnyAsync(p => p.Id == plan.Id));
+        Assert.False(await db.PlanosBiblicosDias.AnyAsync(d => d.PlanoBiblicoUsuarioId == plan.Id));
+        Assert.False(await db.PlanosBiblicosDiasCapitulos.AnyAsync(c => c.Id == links[0].Id));
+    }
+
+    [PostgreSqlFact]
     public async Task Concurrent_creation_returns_existing_conflict_and_persists_one_active_plan()
     {
         await SeedBibleBaseAsync();

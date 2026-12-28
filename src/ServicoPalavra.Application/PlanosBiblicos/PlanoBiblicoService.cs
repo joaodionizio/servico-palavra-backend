@@ -68,8 +68,7 @@ public sealed class PlanoBiblicoService : IPlanoBiblicoService
             var plano = await _generator.GenerateAsync(
                 usuarioId, request.Nome, request.DuracaoAnos, request.DuracaoMeses, request.DataInicio ?? instant.Today,
                 ModoCriacaoPlanoBiblico.NovoDoInicio, PlanoBiblicoConclusoes.Empty, null, instant.UtcNow.UtcDateTime, cancellationToken);
-            _planos.Add(plano);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _planos.InsertPlanAsync(plano, cancellationToken);
             return ToResponse(plano);
         }, cancellationToken);
     }
@@ -107,8 +106,7 @@ public sealed class PlanoBiblicoService : IPlanoBiblicoService
                 posicao.AtualizadoEm = instant.UtcNow.UtcDateTime;
             }
 
-            _planos.Add(novoPlano);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _planos.InsertPlanAsync(novoPlano, cancellationToken);
             return ToResponse(novoPlano);
         }, cancellationToken);
     }

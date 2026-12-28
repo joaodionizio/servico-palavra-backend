@@ -24,7 +24,7 @@ public interface IPlanoBiblicoRepository
     Task<IReadOnlyList<BaseBiblica>> ListBaseAtivaAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PlanoBiblicoUsuario>> ListHistoricoAsync(Guid usuarioId, CancellationToken cancellationToken = default);
     Task<ProgressoLeitura?> GetProgressoLeituraAsync(Guid usuarioId, Guid diaId, CancellationToken cancellationToken = default);
-    void Add(PlanoBiblicoUsuario plano);
+    Task InsertPlanAsync(PlanoBiblicoUsuario plano, CancellationToken cancellationToken);
     void Add(ProgressoLeitura progresso);
     void Add(PosicaoBiblicaUsuario posicao);
 }

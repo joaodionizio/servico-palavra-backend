@@ -232,7 +232,87 @@ public sealed class PlanoBiblicoRepository : IPlanoBiblicoRepository
     public async Task<IReadOnlyList<BaseBiblica>> ListBaseAtivaAsync(CancellationToken cancellationToken = default) => await _db.BaseBiblica.Where(x => x.Ativo).OrderBy(x => x.Ordem).ToListAsync(cancellationToken);
     public async Task<IReadOnlyList<PlanoBiblicoUsuario>> ListHistoricoAsync(Guid usuarioId, CancellationToken cancellationToken = default) => await _db.PlanosBiblicosUsuario.AsNoTracking().Where(x => x.UsuarioId == usuarioId).OrderByDescending(x => x.CriadoEm).ToListAsync(cancellationToken);
     public Task<ProgressoLeitura?> GetProgressoLeituraAsync(Guid usuarioId, Guid diaId, CancellationToken cancellationToken = default) => _db.ProgressosLeitura.FirstOrDefaultAsync(x => x.UsuarioId == usuarioId && x.PlanoBiblicoDiaId == diaId, cancellationToken);
-    public void Add(PlanoBiblicoUsuario plano) => _db.PlanosBiblicosUsuario.Add(plano);
+
+    public async Task InsertPlanAsync(PlanoBiblicoUsuario plano, CancellationToken cancellationToken)
+    {
+        if (_db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("A criação do plano exige uma transação ativa.");
+
+        // Track only the root. SaveChanges also persists the replacement and position
+        // of the previous plan inside the same user-locked transaction.
+        _db.Entry(plano).State = EntityState.Added;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        if (_db.Database.IsNpgsql())
+        {
+            await InsertPostgresDaysAsync(plano, cancellationToken);
+            return;
+        }
+
+        await InsertRowsAsync(
+            """INSERT INTO "PlanosBiblicosDias" ("Id","PlanoBiblicoUsuarioId","DiaNumero","MesNumero","DataPrevista","LeiturasTexto","SalmoNumero","CriadoEm","AtualizadoEm") VALUES """,
+            plano.Dias.Select(d => new object?[] { d.Id, plano.Id, d.DiaNumero, d.MesNumero, d.DataPrevista, d.LeiturasTexto, d.SalmoNumero, d.CriadoEm, d.AtualizadoEm }),
+            cancellationToken);
+        await InsertRowsAsync(
+            """INSERT INTO "PlanosBiblicosDiasCapitulos" ("Id","PlanoBiblicoDiaId","BaseBiblicaId","Ordem","CriadoEm") VALUES """,
+            plano.Dias.SelectMany(d => d.Capitulos).Select(c => new object?[] { c.Id, c.PlanoBiblicoDiaId, c.BaseBiblicaId, c.Ordem, c.CriadoEm }),
+            cancellationToken);
+    }
+
+    private async Task InsertPostgresDaysAsync(PlanoBiblicoUsuario plano, CancellationToken cancellationToken)
+    {
+        var days = plano.Dias.ToArray();
+        var links = days.SelectMany(d => d.Capitulos).ToArray();
+        // One parameter per column, independent of duration. Both commands use the
+        // existing transaction. No identifier, date or reading is interpolated as SQL.
+        var written = await _db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "PlanosBiblicosDias"
+                ("Id","PlanoBiblicoUsuarioId","DiaNumero","MesNumero","DataPrevista","LeiturasTexto","SalmoNumero","CriadoEm","AtualizadoEm")
+            SELECT id, {plano.Id}, dia, mes, data, texto, salmo, criado, atualizado
+            FROM unnest({days.Select(d => d.Id).ToArray()}, {days.Select(d => d.DiaNumero).ToArray()},
+                {days.Select(d => d.MesNumero).ToArray()}, {days.Select(d => d.DataPrevista).ToArray()},
+                {days.Select(d => d.LeiturasTexto).ToArray()}, {days.Select(d => d.SalmoNumero).ToArray()},
+                {days.Select(d => d.CriadoEm).ToArray()}, {days.Select(d => d.AtualizadoEm).ToArray()})
+                AS dias(id, dia, mes, data, texto, salmo, criado, atualizado);
+            INSERT INTO "PlanosBiblicosDiasCapitulos"
+                ("Id","PlanoBiblicoDiaId","BaseBiblicaId","Ordem","CriadoEm")
+            SELECT * FROM unnest({links.Select(c => c.Id).ToArray()}, {links.Select(c => c.PlanoBiblicoDiaId).ToArray()},
+                {links.Select(c => c.BaseBiblicaId).ToArray()}, {links.Select(c => c.Ordem).ToArray()},
+                {links.Select(c => c.CriadoEm).ToArray()});
+            """, cancellationToken);
+        if (written != days.Length + links.Length)
+            throw new DbUpdateException("Gravação incompleta do plano bíblico.");
+    }
+
+    private async Task InsertRowsAsync(string insert, IEnumerable<object?[]> rows, CancellationToken cancellationToken)
+    {
+        // SQLite: at most 900 parameters. Only parameter indices enter the SQL text.
+        foreach (var batch in rows.Chunk(100))
+        {
+            var values = new List<object>(batch.Length * batch[0].Length);
+            var sql = new System.Text.StringBuilder(insert);
+            foreach (var row in batch)
+            {
+                if (values.Count > 0) sql.Append(',');
+                sql.Append('(');
+                for (var i = 0; i < row.Length; i++)
+                {
+                    if (i > 0) sql.Append(',');
+                    if (row[i] is not { } value)
+                    {
+                        sql.Append("NULL");
+                        continue;
+                    }
+                    sql.Append('{').Append(values.Count).Append('}');
+                    values.Add(value);
+                }
+                sql.Append(')');
+            }
+            var written = await _db.Database.ExecuteSqlRawAsync(sql.ToString(), values, cancellationToken);
+            if (written != batch.Length) throw new DbUpdateException("Gravação incompleta do plano bíblico.");
+        }
+    }
+
     public void Add(ProgressoLeitura progresso) => _db.ProgressosLeitura.Add(progresso);
     public void Add(PosicaoBiblicaUsuario posicao) => _db.PosicoesBiblicasUsuario.Add(posicao);
 }
