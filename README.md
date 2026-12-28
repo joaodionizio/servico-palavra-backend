@@ -1,5 +1,9 @@
 # Serviço da Palavra — Backend
 
+[Release Candidate V14 · 4.10](docs/RC-V14.md) · [Roadmap](docs/ROADMAP.md)
+
+Preparação local das Etapas 3 e 4. Recuperação de senha desabilitada. A publicação depende de homologação e autorização explícita.
+
 **API REST em C# / ASP.NET Core (.NET 10 LTS) para uma plataforma de formação bíblica e espiritual.**
 
 O Serviço da Palavra reúne conteúdos formativos, categorias, favoritos, acompanhamento de progresso e planos de leitura bíblica. Este repositório contém o backend V2, responsável pelas regras de negócio, autenticação, autorização e persistência.
