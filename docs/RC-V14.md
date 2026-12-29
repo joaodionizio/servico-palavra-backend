@@ -1,5 +1,7 @@
 # Etapa 4.10 · RC V14 · Backend
 
+> [Estado publicado da V14 e operação](V14.md) · 4.10.6 e 4.11. As condições de pré-publicação documentam a janela anterior. Para o estado atual, consulte a referência vinculada.
+
 Story compartilhada `etapa-4.10-rc-v14`. Preparação local da publicação conjunta 3 e 4. Sem promoção, nova migration ou alteração de contrato HTTP. O serviço grava o plano na transação com trava por usuário, raiz pelo EF e filhos parametrizados via unnest no PostgreSQL ou lotes no SQLite. Exigir 425 dias e 1.215 vínculos na referência, rollback integral com FK inválida, histórico e isolamento preservados. A implantação depende da revisão dos quatro pares, CI e autorização própria. Backend compatível primeiro, depois frontend. Retorno independente com artefatos seguros e schema preservado.
 
 ## O que pode gravar durante a partida

@@ -1,14 +1,19 @@
-# Serviço da Palavra — Backend
+# Serviço da Palavra · V14 · Backend
 
-[Release Candidate V14 · 4.10](docs/RC-V14.md) · [Roadmap](docs/ROADMAP.md)
+[Aplicação pública](https://app-servico-da-palavra.vercel.app/login) · [Notas da V14](CHANGELOG.md) · [Operação e homologação](docs/V14.md) · [Roadmap](docs/ROADMAP.md) · [Release v14](https://github.com/joaodionizio/servico-palavra-backend/releases/tag/v14)
 
-Preparação local das Etapas 3 e 4. Recuperação de senha desabilitada. A publicação depende de homologação e autorização explícita.
+A API ASP.NET Core da V14 autentica usuários, controla permissões, serve formações e mantém o plano bíblico individual. O frontend usa [o domínio público](https://app-servico-da-palavra.vercel.app/login). Para a monitoria da API, consulte [a saúde do Render](https://servico-palavra-api.onrender.com/health).
 
-**API REST em C# / ASP.NET Core (.NET 10 LTS) para uma plataforma de formação bíblica e espiritual.**
+## Contrato publicado
 
-O Serviço da Palavra reúne conteúdos formativos, categorias, favoritos, acompanhamento de progresso e planos de leitura bíblica. Este repositório contém o backend V2, responsável pelas regras de negócio, autenticação, autorização e persistência.
+| Recurso | Operação do cliente | Garantia esperada |
+|---|---|---|
+| Identidade | Consultar a sessão em `/api/auth/me` | Sem sessão válida, responder 401. Validar titular, estado ativo e autorização a cada operação. |
+| Conteúdos | Listar formações, categorias e materiais | Alterações administrativas exigem o papel correspondente. Distinguir materiais omitidos, lista vazia e substituição. |
+| Leitura | Consultar resumo, cronograma e histórico | Limitar o plano ao titular e preservar o histórico nos reajustes. |
+| Segurança | Obter CSRF antes das mutações | Assinar identidade no proxy, exigir antiforgery e limitar requisições. Recuperação desativada. |
 
-[Frontend da plataforma](https://github.com/joaodionizio/servico-palavra-frontend) · [Contrato da API](docs/API.md) · [Arquitetura](docs/ARCHITECTURE.md) · [Segurança](docs/SECURITY.md)
+O Render usa publicação manual. A janela V14 introduziu `operator-network` para permitir login controlado sob proteção integral da Vercel. A produção normal usa `open` com assinatura obrigatória nas rotas da política de autenticação. Consulte [o procedimento](docs/V14.md) antes de mudar o modo.
 
 ## Funcionalidades
 
