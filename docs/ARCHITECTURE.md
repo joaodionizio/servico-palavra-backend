@@ -1,8 +1,8 @@
-# Arquitetura
+# Arquitetura — Serviço da Palavra V14
 
 > [Estado publicado da V14 e operação](V14.md) · 4.10.6 e 4.11. As condições de pré-publicação documentam a janela anterior. Para o estado atual, consulte a referência vinculada.
 
-O backend V2 do Servico da Palavra e uma plataforma catolica de formacao biblica, espiritual e pastoral. O Plano Biblico e um modulo importante, e a V2 inicial foca em conteudos/formacoes individuais, categorias, progresso, favoritos, administracao de conteudos e permissoes.
+O backend do Serviço da Palavra é uma plataforma católica de formação bíblica, espiritual e pastoral. A V14 publicada evolui a base arquitetural da V2: conteúdos, categorias, progresso, favoritos, administração, permissões e plano bíblico individual. A V14 incorpora calendário adaptativo, contratos agregados de leitura e compatibilidade entre versões. Consulte o [frontend](https://github.com/joaodionizio/servico-palavra-frontend) para a arquitetura da interface.
 
 A solucao segue uma arquitetura em camadas simples:
 
