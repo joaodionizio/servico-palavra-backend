@@ -1,8 +1,44 @@
-# Serviço da Palavra · V14 · Backend
+# Serviço da Palavra — Backend
 
-[Aplicação pública](https://app-servico-da-palavra.vercel.app/login) · [Notas da V14](CHANGELOG.md) · [Operação e homologação](docs/V14.md) · [Roadmap](docs/ROADMAP.md) · [Release v14](https://github.com/joaodionizio/servico-palavra-backend/releases/tag/v14)
+> API REST em C# e ASP.NET Core para uma plataforma de formação bíblica, espiritual e pastoral, com usuários reais e versão V14 em produção.
 
-A API ASP.NET Core da V14 autentica usuários, controla permissões, serve formações e mantém o plano bíblico individual. O frontend usa [o domínio público](https://app-servico-da-palavra.vercel.app/login). Para a monitoria da API, consulte [a saúde do Render](https://servico-palavra-api.onrender.com/health).
+[**Aplicação pública**](https://app-servico-da-palavra.vercel.app/login) · [**Frontend Next.js**](https://github.com/joaodionizio/servico-palavra-frontend) · [**Release v14**](https://github.com/joaodionizio/servico-palavra-backend/releases/tag/v14) · [CI](https://github.com/joaodionizio/servico-palavra-backend/actions)
+
+## Visão do projeto
+
+O backend concentra autenticação, autorização, administração de conteúdos e o domínio de leitura bíblica, incluindo a geração e o reajuste de planos individuais sem descartar históricos concluídos. A implantação separa a aplicação web, a API e o banco relacional.
+
+```mermaid
+flowchart LR
+    U["Navegador"] --> W["Next.js · Vercel"]
+    W -->|"HTTPS · proxy de mesma origem"| A["ASP.NET Core · Render"]
+    A --> APP["Application"]
+    APP --> D["Domain"]
+    A --> INF["Infrastructure · EF Core / Identity"]
+    INF --> DB[("PostgreSQL · Neon")]
+```
+
+## Engenharia em destaque
+
+| Desafio | Solução implementada |
+|---|---|
+| Organizar regras de negócio | Arquitetura em camadas com Domain independente, Application para casos de uso e Infrastructure para persistência. |
+| Proteger usuários reais | ASP.NET Core Identity, cookies HttpOnly, antiforgery, autorização por perfil e titularidade, rate limiting e identificação assinada no ingresso. |
+| Preservar progresso | Calendário adaptativo recalcula leituras pendentes e preserva histórico; geração usa uma sequência pastoral e catálogo bíblico. |
+| Evoluir contratos | Resumo e cronograma agregados, com compatibilidade entre versões do cliente e da API. |
+| Publicar com segurança | CI com PostgreSQL descartável, build Docker linux/amd64, verificação de segredos e ensaio de backup e rollback. |
+
+## Resultados da V14
+
+| Evidência | Resultado registrado |
+|---|---|
+| Testes | 4 unitários + 337 integrações no passe completo com PostgreSQL |
+| Resumo do plano | 66.701 → 1.884 bytes (redução de aproximadamente 97,2%); 2 → 1 requisição |
+| Latência do resumo (p95 local) | 18,2 → 29,5 ms; o ganho de transferência coexistiu com aumento de latência |
+| Ensaio de restauração | 32 tabelas, 7 migrations, 54 índices e 22 chaves estrangeiras conferidos |
+| CI | Build Release, testes, auditoria NuGet, Docker linux/amd64 e Gitleaks |
+
+Os números de transferência e latência vêm do benchmark local da [Entrega 3.8](docs/ENTREGA-3.8.md); não representam uma garantia de desempenho em produção. O [relatório de homologação da V14](docs/V14.md) registra as provas, metodologia e limitações, incluindo a validação em produção restrita a leituras e testes sem persistência de dados de negócio.
 
 ## Contrato publicado
 
