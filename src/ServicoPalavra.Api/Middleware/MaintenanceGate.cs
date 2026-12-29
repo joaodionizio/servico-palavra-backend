@@ -49,7 +49,7 @@ internal sealed class MaintenanceGate(MaintenanceSettings settings, RequestDrain
 
     public Task VerifyTransportAsync(HttpContext context, RequestDelegate next)
     {
-        if (settings.Mode == MaintenanceMode.Restricted
+        if (settings.Mode is (MaintenanceMode.Restricted or MaintenanceMode.OperatorNetwork)
             && (context.Features.Get<VerifiedClientIdentity>()?.Address.Equals(settings.OperatorAddress) != true
                 || context.Request.Path.StartsWithSegments("/api/auth/password", StringComparison.OrdinalIgnoreCase)))
             return UnavailableAsync(context);

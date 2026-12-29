@@ -442,7 +442,7 @@ if (importBaseBiblicaV2)
 app.UseRouting();
 if (trustedClientIdentity is not null)
 {
-    app.Use((context, next) => trustedClientIdentity.InvokeAsync(context, next, maintenance.Mode == MaintenanceMode.Restricted));
+    app.Use((context, next) => trustedClientIdentity.InvokeAsync(context, next, maintenance.Mode is MaintenanceMode.Restricted or MaintenanceMode.OperatorNetwork));
 }
 app.Use(maintenanceGate.VerifyTransportAsync);
 // Writes keep their existing execution semantics. Read deadlines propagate

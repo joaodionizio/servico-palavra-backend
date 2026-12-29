@@ -38,6 +38,7 @@ public sealed class MaintenanceTests
     [InlineData("invalid")]
     [InlineData("Open")]
     [InlineData("restricted")]
+    [InlineData("operator-network")]
     [InlineData("open")]
     public void Invalid_or_incomplete_production_settings_fail_closed(string? mode)
     {
@@ -88,6 +89,24 @@ public sealed class MaintenanceTests
         }
         using (var blocked = await SendAsync(client, "POST", "/api/planos-biblicos", userCookie)) AssertMaintenance(blocked);
         using (var blocked = await SendAsync(client, "POST", "/health")) AssertMaintenance(blocked);
+
+        using var window = Host(original, "operator-network", adminId);
+        using var tester = Raw(window);
+        const string profile = "/api/auth/me";
+        using (var direct = await SendAsync(tester, "GET", profile, adminCookie)) AssertMaintenance(direct);
+        using (var other = await SendAsync(tester, "GET", profile, userCookie, Sign("GET", profile, OtherIp))) AssertMaintenance(other);
+        foreach (var cookie in new[] { adminCookie, userCookie })
+        {
+            using var access = await SendAsync(tester, "GET", profile, cookie, Sign("GET", profile));
+            Assert.Equal(HttpStatusCode.OK, access.StatusCode);
+        }
+        const string resetPath = "/api/auth/password/forgot";
+        using (var deniedReset = await SendAsync(tester, "POST", resetPath, adminCookie, Sign("POST", resetPath))) AssertMaintenance(deniedReset);
+
+        const string loginPath = "/api/auth/login";
+        using (var unsigned = await SendAsync(tester, "POST", loginPath)) AssertMaintenance(unsigned);
+        using (var signed = await SendAsync(tester, "POST", loginPath, proof: Sign("POST", loginPath)))
+            Assert.Equal(HttpStatusCode.BadRequest, signed.StatusCode);
 
         using var restricted = Host(original, "restricted", adminId);
         using var validation = Raw(restricted);
