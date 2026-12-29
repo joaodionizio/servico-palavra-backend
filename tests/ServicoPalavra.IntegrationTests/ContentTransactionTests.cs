@@ -420,27 +420,8 @@ public sealed class ContentTransactionTests : IClassFixture<ContentTransactionFi
         Assert.Empty(await ReadMaterialsAsync(id));
     }
 
-    private async Task WaitForBlockedOperationAsync(Task operation, int blocker)
-    {
-        using var scope = Factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.True(db.Database.IsNpgsql());
-        using var timeout = new CancellationTokenSource(ContentTransactionFixture.Timeout);
-        var blocked = db.Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value" FROM pg_stat_activity
-            WHERE datname = current_database() AND {blocker} = ANY(pg_blocking_pids(pid))
-            """);
-        using var poll = new PeriodicTimer(TimeSpan.FromMilliseconds(25));
-        do
-        {
-            Assert.False(operation.IsCompleted, "The operation completed before PostgreSQL reported a lock wait.");
-            if (await blocked.AnyAsync(count => count > 0, timeout.Token))
-            {
-                return;
-            }
-        }
-        while (await poll.WaitForNextTickAsync(timeout.Token));
-    }
+    private Task WaitForBlockedOperationAsync(Task operation, int blocker) =>
+        ContentTransactionFixture.WaitForBlockedOperationAsync(Factory.Services, operation, blocker);
 
     private async Task AssertConcurrentReplacementAsync(bool createWithMaterials)
     {

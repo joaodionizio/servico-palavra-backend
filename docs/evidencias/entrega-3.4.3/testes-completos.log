@@ -1,0 +1,8 @@
+Execução de teste para /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/tests/ServicoPalavra.UnitTests/bin/Release/net10.0/ServicoPalavra.UnitTests.dll (.NETCoreApp,Version=v10.0)
+Execução de teste para /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/tests/ServicoPalavra.IntegrationTests/bin/Release/net10.0/ServicoPalavra.IntegrationTests.dll (.NETCoreApp,Version=v10.0)
+1 arquivos de teste no total corresponderam ao padrão especificado.
+1 arquivos de teste no total corresponderam ao padrão especificado.
+
+Aprovado!  – Com falha:     0, Aprovado:     4, Ignorado:     0, Total:     4, Duração: 58 ms - ServicoPalavra.UnitTests.dll (net10.0)
+
+Aprovado!  – Com falha:     0, Aprovado:   332, Ignorado:     0, Total:   332, Duração: 44 s - ServicoPalavra.IntegrationTests.dll (net10.0)

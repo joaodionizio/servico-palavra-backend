@@ -1,0 +1,31 @@
+{
+  "backend": {
+    "build_release": "aprovado",
+    "unitarios": 4,
+    "integracao_postgresql": 335,
+    "falhas": 0,
+    "snapshots_ef": {
+      "AppDbContext": "sem alteracoes",
+      "DataProtectionDbContext": "sem alteracoes",
+      "cli": "10.0.9",
+      "runtime": "10.0.16"
+    },
+    "nuget_vulnerabilidades": 0
+  },
+  "frontend": {
+    "build_producao": "aprovado",
+    "typecheck": "aprovado",
+    "lint_erros": 0,
+    "lint_avisos_preexistentes": 3,
+    "chromium_e2e": 208,
+    "recuperacao_desabilitada_e2e": 1,
+    "npm_vulnerabilidades": 0
+  },
+  "gitleaks": {
+    "versao": "8.30.1",
+    "backend_exit": 0,
+    "frontend_exit": 0
+  },
+  "integracao_real": "integracao-browser.json",
+  "ambiente": "local descartavel, sem acesso a producao"
+}

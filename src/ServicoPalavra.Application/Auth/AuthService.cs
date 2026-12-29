@@ -14,15 +14,18 @@ public sealed class AuthService : IAuthService
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly IPasswordResetEmailQueue _passwordResetEmailQueue;
+    private readonly IPasswordResetExecutor _passwordResetExecutor;
 
     public AuthService(
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
-        IPasswordResetEmailQueue passwordResetEmailQueue)
+        IPasswordResetEmailQueue passwordResetEmailQueue,
+        IPasswordResetExecutor passwordResetExecutor)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _passwordResetEmailQueue = passwordResetEmailQueue;
+        _passwordResetExecutor = passwordResetExecutor;
     }
 
     public async Task<AuthResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
@@ -85,6 +88,7 @@ public sealed class AuthService : IAuthService
 
     public async Task RequestPasswordResetAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default)
     {
+        EnsurePasswordRecoveryAvailable();
         var email = request.Email.Trim().ToLowerInvariant();
         if (!new EmailAddressAttribute().IsValid(email))
         {
@@ -92,23 +96,15 @@ public sealed class AuthService : IAuthService
         }
 
         var usuario = await _userManager.FindByEmailAsync(email);
-        if (usuario is null || !usuario.Ativo)
-        {
-            return;
-        }
-
-        var token = await _userManager.GeneratePasswordResetTokenAsync(usuario);
-        var encodedToken = EncodeToken(token);
-
-        _passwordResetEmailQueue.TryEnqueue(new PasswordResetEmailJob(
-            usuario.Email ?? email,
-            usuario.Nome,
-            usuario.Id,
-            encodedToken));
+        var eligible = usuario is { Ativo: true };
+        await _passwordResetEmailQueue.RequestAsync(
+            _userManager.NormalizeEmail(email)!, eligible ? usuario!.Id : null,
+            eligible ? usuario!.SecurityStamp : null, cancellationToken);
     }
 
     public async Task ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default)
     {
+        EnsurePasswordRecoveryAvailable();
         if (request.UserId == Guid.Empty || string.IsNullOrWhiteSpace(request.Token))
         {
             throw new AppException(InvalidResetLinkMessage);
@@ -135,7 +131,7 @@ public sealed class AuthService : IAuthService
             throw new AppException(InvalidResetLinkMessage);
         }
 
-        var result = await _userManager.ResetPasswordAsync(usuario, token, request.NovaSenha);
+        var result = await _passwordResetExecutor.ResetAsync(usuario, token, request.NovaSenha, cancellationToken);
         if (result.Succeeded)
         {
             return;
@@ -213,17 +209,19 @@ public sealed class AuthService : IAuthService
         return await ToResponseAsync(usuario);
     }
 
+    private void EnsurePasswordRecoveryAvailable()
+    {
+        if (!_passwordResetEmailQueue.Enabled)
+        {
+            throw new AppException("Recuperacao de senha temporariamente indisponivel.", 503);
+        }
+    }
+
     private async Task<UsuarioResponse> ToResponseAsync(ApplicationUser usuario)
     {
         var roles = await _userManager.GetRolesAsync(usuario);
         return new UsuarioResponse(usuario.Id, usuario.Nome, usuario.Email ?? string.Empty, roles.ToArray());
     }
-
-    private static string EncodeToken(string token) =>
-        Convert.ToBase64String(Encoding.UTF8.GetBytes(token))
-            .TrimEnd('=')
-            .Replace('+', '-')
-            .Replace('/', '_');
 
     private static string DecodeToken(string encodedToken)
     {

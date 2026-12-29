@@ -1,5 +1,5 @@
 project: servico-palavra-backend
-updated: 2026-10-30
+updated: 2026-12-23
 workflow: bmad-lite
 
 stories:
@@ -27,3 +27,38 @@ stories:
     priority: P1
     status: done
     title: "Medição de latência e cold start sem custo adicional"
+
+  entrega-3.2-continuidade-sessao:
+    priority: P0
+    status: review
+    title: "Reconciliação local, continuidade de sessão e observabilidade"
+
+  entrega-3.3-observabilidade-resiliencia:
+    priority: P1
+    status: review
+    title: "Observabilidade geral e resiliência controlada"
+
+  entrega-3.4-otimizacao-backend-postgresql:
+    priority: P1
+    status: review
+    title: "Diagnóstico PostgreSQL e otimização incremental do dashboard"
+
+  entrega-3.4.3-plano-calendario-historico:
+    priority: P1
+    status: review
+    title: "Otimização do plano bíblico, calendário e histórico"
+
+  entrega-3.4.4-conteudos-paginacao:
+    priority: P1
+    status: review
+    title: "Conteúdos e paginação"
+
+  entrega-3.4.5-conexoes-indices-consumo:
+    priority: P1
+    status: review
+    title: "Conexões, índices e consumo"
+
+  entrega-3.4.5.1-investigacao-complementar:
+    priority: P1
+    status: review
+    title: "Investigação complementar de índices, dashboard e resiliência"

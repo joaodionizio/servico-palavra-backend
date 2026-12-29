@@ -1,0 +1,699 @@
+[
+  {
+    "scenario": "first_seed",
+    "ready_ms": 1173.9205840000002,
+    "stages": {
+      "database_schema": 453.2,
+      "seed": 224.3,
+      "main_to_app_built_ms": 784.6846,
+      "data_protection_store": 4.6
+    }
+  },
+  {
+    "scenario": "cold_api",
+    "repeat": 1,
+    "ready_ms": 888.7680839999996,
+    "login_ms": 116.04854099999962,
+    "dashboard_ms": 63.216624999999915,
+    "dashboard_bytes": 768,
+    "warm_dashboard_ms": 6.2753329999996055,
+    "warm_dashboard_bytes": 768,
+    "stages": {
+      "database_schema": 437.6,
+      "seed": 124.1,
+      "main_to_app_built_ms": 665.5404,
+      "data_protection_store": 17.5
+    },
+    "resources": {
+      "cpu_percent": "5.13%",
+      "memory": "160.5MiB / 7.748GiB",
+      "cpu_usage_usec": 1049899,
+      "memory_peak_bytes": 176119808
+    }
+  },
+  {
+    "scenario": "cold_api",
+    "repeat": 2,
+    "ready_ms": 894.1710840000007,
+    "login_ms": 113.6752079999992,
+    "dashboard_ms": 62.69570800000057,
+    "dashboard_bytes": 768,
+    "warm_dashboard_ms": 6.28454100000031,
+    "warm_dashboard_bytes": 768,
+    "stages": {
+      "database_schema": 439.2,
+      "seed": 121.9,
+      "main_to_app_built_ms": 659.1517,
+      "data_protection_store": 16.8
+    },
+    "resources": {
+      "cpu_percent": "5.03%",
+      "memory": "160.7MiB / 7.748GiB",
+      "cpu_usage_usec": 1034447,
+      "memory_peak_bytes": 176353280
+    }
+  },
+  {
+    "scenario": "cold_api",
+    "repeat": 3,
+    "ready_ms": 889.3333329999997,
+    "login_ms": 112.79533300000111,
+    "dashboard_ms": 59.958375000000785,
+    "dashboard_bytes": 768,
+    "warm_dashboard_ms": 6.325084000000203,
+    "warm_dashboard_bytes": 768,
+    "stages": {
+      "database_schema": 430.8,
+      "seed": 121.5,
+      "main_to_app_built_ms": 652.1342,
+      "data_protection_store": 17.0
+    },
+    "resources": {
+      "cpu_percent": "4.55%",
+      "memory": "160.7MiB / 7.748GiB",
+      "cpu_usage_usec": 1018522,
+      "memory_peak_bytes": 175878144
+    }
+  },
+  {
+    "scenario": "limited",
+    "repeat": 1,
+    "ready_ms": 27656.027999999995,
+    "login_ms": 5298.915375,
+    "dashboard_ms": 3501.044333000003,
+    "dashboard_bytes": 768,
+    "warm_dashboard_ms": 403.3450000000016,
+    "warm_dashboard_bytes": 768,
+    "stages": {
+      "database_schema": 15996.8,
+      "seed": 4102.1,
+      "main_to_app_built_ms": 22687.6232,
+      "data_protection_store": 603.4
+    },
+    "resources": {
+      "cpu_percent": "0.77%",
+      "memory": "152.6MiB / 512MiB",
+      "cpu_usage_usec": 3717213,
+      "memory_peak_bytes": 166842368
+    }
+  },
+  {
+    "scenario": "limited",
+    "repeat": 2,
+    "ready_ms": 28631.490708,
+    "login_ms": 4801.792290999998,
+    "dashboard_ms": 3104.299959000002,
+    "dashboard_bytes": 768,
+    "warm_dashboard_ms": 199.30145799999366,
+    "warm_dashboard_bytes": 768,
+    "stages": {
+      "database_schema": 16812.3,
+      "seed": 4104.5,
+      "main_to_app_built_ms": 23795.3062,
+      "data_protection_store": 1005.9
+    },
+    "resources": {
+      "cpu_percent": "0.96%",
+      "memory": "150.8MiB / 512MiB",
+      "cpu_usage_usec": 3710816,
+      "memory_peak_bytes": 165253120
+    }
+  },
+  {
+    "scenario": "limited",
+    "repeat": 3,
+    "ready_ms": 26550.481375000003,
+    "login_ms": 5503.416541999996,
+    "dashboard_ms": 2502.782999999994,
+    "dashboard_bytes": 768,
+    "warm_dashboard_ms": 494.1437500000063,
+    "warm_dashboard_bytes": 768,
+    "stages": {
+      "database_schema": 14501.8,
+      "seed": 4798.2,
+      "main_to_app_built_ms": 22279.4656,
+      "data_protection_store": 803.1
+    },
+    "resources": {
+      "cpu_percent": "3.54%",
+      "memory": "153.6MiB / 512MiB",
+      "cpu_usage_usec": 3620294,
+      "memory_peak_bytes": 172605440
+    }
+  },
+  {
+    "scenario": "db_recovery",
+    "unavailable_status": 503,
+    "unavailable_ms": 48.67474999998933,
+    "recovered_status": 200,
+    "recovered_request_ms": 36.96116700000118
+  },
+  {
+    "scenario": "cold_both",
+    "postgres_restart_ms": 318.6231669999984,
+    "api_ready_ms": 912.7971250000257,
+    "stages": {
+      "database_schema": 439.9,
+      "seed": 124.2,
+      "main_to_app_built_ms": 668.3729,
+      "data_protection_store": 17.2
+    }
+  },
+  {
+    "scenario": "cold_api_delayed",
+    "repeat": 1,
+    "ready_ms": 2131.2871670000104,
+    "stages": {
+      "database_schema": 926.0,
+      "seed": 378.5,
+      "main_to_app_built_ms": 1402.5886,
+      "data_protection_store": 337.3
+    }
+  },
+  {
+    "scenario": "cold_api_delayed",
+    "repeat": 2,
+    "ready_ms": 1995.3645420000043,
+    "stages": {
+      "database_schema": 926.1,
+      "seed": 364.3,
+      "main_to_app_built_ms": 1394.6306,
+      "data_protection_store": 326.9
+    }
+  },
+  {
+    "scenario": "cold_api_delayed",
+    "repeat": 3,
+    "ready_ms": 2104.4108330000026,
+    "stages": {
+      "database_schema": 928.0,
+      "seed": 377.2,
+      "main_to_app_built_ms": 1411.2809,
+      "data_protection_store": 334.0
+    }
+  },
+  {
+    "scenario": "summary_comparison",
+    "delay_ms_per_direction": 0,
+    "concurrency": 1,
+    "version": "legacy",
+    "latency_ms": {
+      "p50": 4.283687500006295,
+      "p95": 25.212750000008555,
+      "max": 25.212750000008555
+    },
+    "body_bytes": 66701.0,
+    "sql_calls": 96,
+    "samples": [
+      [
+        25.212750000008555,
+        66701
+      ],
+      [
+        5.720666000001984,
+        66701
+      ],
+      [
+        4.5440000000098735,
+        66701
+      ],
+      [
+        4.347332999998343,
+        66701
+      ],
+      [
+        4.26362500002142,
+        66701
+      ],
+      [
+        4.216291999995292,
+        66701
+      ],
+      [
+        4.475708999990502,
+        66701
+      ],
+      [
+        4.303749999991169,
+        66701
+      ],
+      [
+        4.215249999987236,
+        66701
+      ],
+      [
+        4.017250000003969,
+        66701
+      ],
+      [
+        4.186541000024135,
+        66701
+      ],
+      [
+        4.080625000000282,
+        66701
+      ]
+    ]
+  },
+  {
+    "scenario": "summary_comparison",
+    "delay_ms_per_direction": 0,
+    "concurrency": 1,
+    "version": "summary",
+    "latency_ms": {
+      "p50": 3.744645499992316,
+      "p95": 23.045834000015475,
+      "max": 23.045834000015475
+    },
+    "body_bytes": 1884.0,
+    "sql_calls": 132,
+    "samples": [
+      [
+        23.045834000015475,
+        1884
+      ],
+      [
+        5.079083999987688,
+        1884
+      ],
+      [
+        3.901000000013255,
+        1884
+      ],
+      [
+        3.6284159999979693,
+        1884
+      ],
+      [
+        3.4665000000018154,
+        1884
+      ],
+      [
+        4.413666999994348,
+        1884
+      ],
+      [
+        3.7236249999921256,
+        1884
+      ],
+      [
+        3.765665999992507,
+        1884
+      ],
+      [
+        3.5359160000041356,
+        1884
+      ],
+      [
+        3.6842500000204836,
+        1884
+      ],
+      [
+        3.588749999977381,
+        1884
+      ],
+      [
+        3.9276659999814,
+        1884
+      ]
+    ]
+  },
+  {
+    "scenario": "summary_comparison",
+    "delay_ms_per_direction": 0,
+    "concurrency": 4,
+    "version": "legacy",
+    "latency_ms": {
+      "p50": 13.647792000000436,
+      "p95": 21.813959000013483,
+      "max": 21.813959000013483
+    },
+    "body_bytes": 66701.0,
+    "sql_calls": 93,
+    "samples": [
+      [
+        20.89558299999794,
+        66701
+      ],
+      [
+        21.813959000013483,
+        66701
+      ],
+      [
+        16.475666999980376,
+        66701
+      ],
+      [
+        21.039000000001806,
+        66701
+      ],
+      [
+        7.698666999999659,
+        66701
+      ],
+      [
+        13.69024999999624,
+        66701
+      ],
+      [
+        11.349958000010929,
+        66701
+      ],
+      [
+        10.277959000006831,
+        66701
+      ],
+      [
+        13.605334000004632,
+        66701
+      ],
+      [
+        13.853374999996504,
+        66701
+      ],
+      [
+        13.221207999976059,
+        66701
+      ],
+      [
+        11.099625000014157,
+        66701
+      ]
+    ]
+  },
+  {
+    "scenario": "summary_comparison",
+    "delay_ms_per_direction": 0,
+    "concurrency": 4,
+    "version": "summary",
+    "latency_ms": {
+      "p50": 6.422291499987409,
+      "p95": 8.460541999994575,
+      "max": 8.460541999994575
+    },
+    "body_bytes": 1884.0,
+    "sql_calls": 132,
+    "samples": [
+      [
+        8.09695800001009,
+        1884
+      ],
+      [
+        8.460541999994575,
+        1884
+      ],
+      [
+        7.814334000016743,
+        1884
+      ],
+      [
+        7.736957999981087,
+        1884
+      ],
+      [
+        6.334082999984503,
+        1884
+      ],
+      [
+        6.166667000002235,
+        1884
+      ],
+      [
+        6.561459000010927,
+        1884
+      ],
+      [
+        5.913165999999137,
+        1884
+      ],
+      [
+        6.129667000010386,
+        1884
+      ],
+      [
+        6.510499999990316,
+        1884
+      ],
+      [
+        6.005000000016025,
+        1884
+      ],
+      [
+        6.019791999989366,
+        1884
+      ]
+    ]
+  },
+  {
+    "scenario": "summary_comparison",
+    "delay_ms_per_direction": 15,
+    "concurrency": 1,
+    "version": "legacy",
+    "latency_ms": {
+      "p50": 234.14749949999702,
+      "p95": 266.8310829999996,
+      "max": 266.8310829999996
+    },
+    "body_bytes": 66701.0,
+    "sql_calls": 96,
+    "samples": [
+      [
+        266.8310829999996,
+        66701
+      ],
+      [
+        234.14533299998652,
+        66701
+      ],
+      [
+        215.15916699999593,
+        66701
+      ],
+      [
+        234.14966600000753,
+        66701
+      ],
+      [
+        238.38533299999654,
+        66701
+      ],
+      [
+        254.40312500001028,
+        66701
+      ],
+      [
+        234.0505839999878,
+        66701
+      ],
+      [
+        238.08758300000932,
+        66701
+      ],
+      [
+        224.1478329999893,
+        66701
+      ],
+      [
+        238.2331670000042,
+        66701
+      ],
+      [
+        222.26916700000743,
+        66701
+      ],
+      [
+        216.9487090000075,
+        66701
+      ]
+    ]
+  },
+  {
+    "scenario": "summary_comparison",
+    "delay_ms_per_direction": 15,
+    "concurrency": 1,
+    "version": "summary",
+    "latency_ms": {
+      "p50": 331.79441649998864,
+      "p95": 373.542083000018,
+      "max": 373.542083000018
+    },
+    "body_bytes": 1884.0,
+    "sql_calls": 132,
+    "samples": [
+      [
+        373.542083000018,
+        1884
+      ],
+      [
+        336.37404200001697,
+        1884
+      ],
+      [
+        328.1111249999924,
+        1884
+      ],
+      [
+        327.56304199998,
+        1884
+      ],
+      [
+        327.70858299997485,
+        1884
+      ],
+      [
+        326.3310419999925,
+        1884
+      ],
+      [
+        322.9336660000115,
+        1884
+      ],
+      [
+        341.0391250000089,
+        1884
+      ],
+      [
+        335.4777079999849,
+        1884
+      ],
+      [
+        338.53187500000104,
+        1884
+      ],
+      [
+        342.1604590000129,
+        1884
+      ],
+      [
+        319.78037499999346,
+        1884
+      ]
+    ]
+  },
+  {
+    "scenario": "summary_comparison",
+    "delay_ms_per_direction": 15,
+    "concurrency": 4,
+    "version": "legacy",
+    "latency_ms": {
+      "p50": 219.9658334999839,
+      "p95": 325.568541999985,
+      "max": 325.568541999985
+    },
+    "body_bytes": 66701.0,
+    "sql_calls": 93,
+    "samples": [
+      [
+        228.3800840000083,
+        66701
+      ],
+      [
+        308.8515420000135,
+        66701
+      ],
+      [
+        309.6588329999861,
+        66701
+      ],
+      [
+        325.568541999985,
+        66701
+      ],
+      [
+        221.48708299999953,
+        66701
+      ],
+      [
+        220.3764999999862,
+        66701
+      ],
+      [
+        219.55516699998157,
+        66701
+      ],
+      [
+        217.7745420000008,
+        66701
+      ],
+      [
+        217.98500000002718,
+        66701
+      ],
+      [
+        206.5600829999994,
+        66701
+      ],
+      [
+        207.08412500002282,
+        66701
+      ],
+      [
+        206.6677919999904,
+        66701
+      ]
+    ]
+  },
+  {
+    "scenario": "summary_comparison",
+    "delay_ms_per_direction": 15,
+    "concurrency": 4,
+    "version": "summary",
+    "latency_ms": {
+      "p50": 314.49285450000275,
+      "p95": 332.07704200000876,
+      "max": 332.07704200000876
+    },
+    "body_bytes": 1884.0,
+    "sql_calls": 132,
+    "samples": [
+      [
+        332.07704200000876,
+        1884
+      ],
+      [
+        312.14279200000306,
+        1884
+      ],
+      [
+        331.7400409999891,
+        1884
+      ],
+      [
+        331.73370800000157,
+        1884
+      ],
+      [
+        309.3163749999803,
+        1884
+      ],
+      [
+        326.58458399998835,
+        1884
+      ],
+      [
+        326.44737499998655,
+        1884
+      ],
+      [
+        307.34749999999167,
+        1884
+      ],
+      [
+        316.84291700000244,
+        1884
+      ],
+      [
+        281.4505409999981,
+        1884
+      ],
+      [
+        295.6500829999982,
+        1884
+      ],
+      [
+        295.5641670000091,
+        1884
+      ]
+    ]
+  }
+]

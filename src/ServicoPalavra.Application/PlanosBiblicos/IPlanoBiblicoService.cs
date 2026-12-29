@@ -3,6 +3,8 @@ namespace ServicoPalavra.Application.PlanosBiblicos;
 public interface IPlanoBiblicoService
 {
     Task<PlanoBiblicoResponse?> GetAtivoAsync(Guid usuarioId, CancellationToken cancellationToken = default);
+    Task<PlanoBiblicoCronogramaResponse?> GetCronogramaAtivoAsync(Guid usuarioId, CancellationToken cancellationToken = default);
+    Task<PlanoBiblicoResumoResponse?> GetResumoAtivoAsync(Guid usuarioId, CancellationToken cancellationToken = default);
     Task<PlanoBiblicoResponse> CriarAsync(Guid usuarioId, CriarPlanoBiblicoRequest request, CancellationToken cancellationToken = default);
     Task<PlanoBiblicoResponse> AlterarAsync(Guid usuarioId, AlterarPlanoBiblicoRequest request, CancellationToken cancellationToken = default);
     Task<PlanoBiblicoResponse> GetAsync(Guid usuarioId, Guid planoId, CancellationToken cancellationToken = default);

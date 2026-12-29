@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using ServicoPalavra.Application.Common;
 using ServicoPalavra.Application.Abstractions;
 using ServicoPalavra.Application.Auth;
 using ServicoPalavra.Infrastructure.Email;
@@ -16,7 +18,7 @@ namespace ServicoPalavra.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, bool allowPasswordRecoveryForTests = false)
     {
         var provider = (configuration["DATABASE_PROVIDER"] ?? "sqlite").Trim().ToLowerInvariant();
         var connectionString = configuration.GetConnectionString("DefaultConnection") ?? configuration["CONNECTION_STRING"];
@@ -60,7 +62,12 @@ public static class DependencyInjection
 
         if (isPostgres)
         {
-            services.AddDbContext<DataProtectionDbContext>(ConfigureDatabase);
+            services.AddDbContext<DataProtectionDbContext>((serviceProvider, options) =>
+            {
+                ConfigureDatabase(options);
+                var interceptors = serviceProvider.GetServices<IInterceptor>().ToArray();
+                if (interceptors.Length > 0) options.AddInterceptors(interceptors);
+            });
             dataProtection.PersistKeysToDbContext<DataProtectionDbContext>();
 
             var certificateBase64 = configuration["DATA_PROTECTION_CERTIFICATE_BASE64"];
@@ -84,8 +91,10 @@ public static class DependencyInjection
             services.AddHostedService<DataProtectionKeyStoreInitializer>();
         }
 
+        services.AddSingleton(sp => MaintenanceSettings.Read(configuration, sp.GetService<IHostEnvironment>()?.IsProduction() == true));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<ICalendarClock, CalendarClock>();
+        services.AddSingleton<ICalendarSimulationProtector, CalendarSimulationProtector>();
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<IUsuarioRepository, UsuarioRepository>();
         services.AddScoped<ICategoriaRepository, CategoriaRepository>();
@@ -94,12 +103,48 @@ public static class DependencyInjection
         services.AddScoped<IProgressoRepository, ProgressoRepository>();
         services.AddScoped<IPlanoBiblicoRepository, PlanoBiblicoRepository>();
         services.AddScoped<IDashboardReadRepository, DashboardReadRepository>();
-        services.AddScoped<IPasswordResetEmailSender, SmtpPasswordResetEmailSender>();
-        services.AddSingleton<IPasswordResetEmailQueue, PasswordResetEmailQueue>();
+        var emailProvider = (configuration["Email:PasswordReset:Provider"] ?? "mailjet").Trim().ToLowerInvariant();
+        switch (emailProvider)
+        {
+            case "mailjet":
+                AddEmailHttpClient<MailjetPasswordResetEmailSender>(services);
+                break;
+            case "brevo":
+                AddEmailHttpClient<BrevoPasswordResetEmailSender>(services);
+                break;
+            case "smtp":
+                services.AddScoped<IPasswordResetEmailSender, SmtpPasswordResetEmailSender>();
+                break;
+            default:
+                throw new InvalidOperationException("Email:PasswordReset:Provider deve ser mailjet, brevo ou smtp.");
+        }
+
+        services.AddSingleton(sp => new PasswordResetQueueOptions(configuration,
+            sp.GetRequiredService<MaintenanceSettings>(), allowPasswordRecoveryForTests));
+        services.AddSingleton<PasswordResetQueueSignal>();
+        services.AddScoped<PasswordResetEmailQueue>();
+        services.AddScoped<IPasswordResetExecutor, PasswordResetExecutor>();
+        services.AddScoped<IPasswordResetEmailQueue>(sp => sp.GetRequiredService<PasswordResetEmailQueue>());
+        services.AddScoped<PasswordResetEmailProcessor>();
         services.AddHostedService<PasswordResetEmailWorker>();
         services.AddScoped<DatabaseSeeder>();
         services.AddScoped<BaseBiblicaV2Importer>();
 
         return services;
+    }
+
+    private static void AddEmailHttpClient<TSender>(IServiceCollection services)
+        where TSender : class, IPasswordResetEmailSender
+    {
+        services.AddHttpClient<IPasswordResetEmailSender, TSender>(client =>
+            {
+                client.Timeout = Timeout.InfiniteTimeSpan;
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false
+            })
+            .RemoveAllLoggers();
     }
 }

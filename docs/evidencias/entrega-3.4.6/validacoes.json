@@ -1,0 +1,41 @@
+{
+  "backend_tests": {
+    "unit": 4,
+    "integration": 334,
+    "failed": 0,
+    "skipped": 0,
+    "postgres_required": true
+  },
+  "frontend": {
+    "typecheck": "passed",
+    "lint": "passed",
+    "build": "passed",
+    "e2e_development_webpack": 206,
+    "e2e_recovery_disabled": 1
+  },
+  "audits": {
+    "npm_vulnerabilities": 0,
+    "nuget_vulnerable_packages": 0,
+    "gitleaks_history": "no leaks"
+  },
+  "ef": {
+    "pending_model_changes": false,
+    "tool_version": "10.0.9",
+    "runtime_version": "10.0.16"
+  },
+  "docker": {
+    "arm64": {
+      "id": "sha256:d5912cab74edc90ff837c2d9725de6493c643ac17ba951cfad489c48f4f1e7fa",
+      "os": "linux",
+      "architecture": "arm64",
+      "health_http": 200
+    },
+    "amd64": {
+      "id": "sha256:572fd0bed7005116ec72813b75c9eb3e1cd5d2c27c1b00e72d39d0c79dc73559",
+      "os": "linux",
+      "architecture": "amd64",
+      "health_http": 200
+    }
+  },
+  "buildkit_reserved_space": "3GiB"
+}

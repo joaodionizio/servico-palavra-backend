@@ -1,48 +1,68 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using ServicoPalavra.Application.Auth;
 
 namespace ServicoPalavra.Infrastructure.Email;
 
-public sealed class PasswordResetEmailWorker : BackgroundService
+public sealed class PasswordResetEmailWorker(
+    IServiceScopeFactory scopeFactory,
+    PasswordResetQueueOptions options,
+    PasswordResetQueueSignal signal,
+    TimeProvider clock,
+    ILogger<PasswordResetEmailWorker> logger) : BackgroundService
 {
-    private readonly IPasswordResetEmailQueue _queue;
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly ILogger<PasswordResetEmailWorker> _logger;
-
-    public PasswordResetEmailWorker(
-        IPasswordResetEmailQueue queue,
-        IServiceScopeFactory scopeFactory,
-        ILogger<PasswordResetEmailWorker> logger)
-    {
-        _queue = queue;
-        _scopeFactory = scopeFactory;
-        _logger = logger;
-    }
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var job in _queue.ReadAllAsync(stoppingToken))
+        if (!options.Enabled)
+        {
+            logger.LogWarning("Fila de recuperacao desativada por configuracao.");
+            return;
+        }
+
+        var cleanupAfter = DateTime.MinValue;
+        var consecutiveFailures = 0;
+        while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                using var scope = _scopeFactory.CreateScope();
-                var sender = scope.ServiceProvider.GetRequiredService<IPasswordResetEmailSender>();
-                await sender.SendPasswordResetAsync(
-                    job.Email,
-                    job.Nome,
-                    job.UserId,
-                    job.EncodedToken,
-                    stoppingToken);
+                DateTime? wake;
+                using (var scope = scopeFactory.CreateScope())
+                {
+                    var queue = scope.ServiceProvider.GetRequiredService<PasswordResetEmailQueue>();
+                    await queue.RecoverAsync(stoppingToken);
+                    var now = clock.GetUtcNow().UtcDateTime;
+                    if (now >= cleanupAfter)
+                    {
+                        await queue.CleanAsync(stoppingToken);
+                        cleanupAfter = now.AddHours(1);
+                    }
+
+                    var job = await queue.ClaimAsync(stoppingToken);
+                    if (job is not null)
+                    {
+                        var processor = scope.ServiceProvider.GetRequiredService<PasswordResetEmailProcessor>();
+                        await processor.ProcessAsync(job, stoppingToken);
+                        consecutiveFailures = 0;
+                        continue;
+                    }
+
+                    wake = await queue.NextWakeAsync(stoppingToken);
+                }
+
+                consecutiveFailures = 0;
+                await signal.WaitAsync(wake - clock.GetUtcNow().UtcDateTime, clock, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
-                break;
+                return;
             }
-            catch (Exception exception)
+            catch (Exception)
             {
-                _logger.LogError(exception, "Falha ao processar email de recuperacao de senha em background.");
+                logger.LogError("Falha operacional na fila de recuperacao de senha.");
+                consecutiveFailures++;
+                // Bound recovery probes when the DB is down. A new request or startup wakes the worker.
+                var delay = consecutiveFailures <= 3 ? TimeSpan.FromSeconds(30 * consecutiveFailures) : (TimeSpan?)null;
+                await signal.WaitAsync(delay, clock, stoppingToken);
             }
         }
     }

@@ -1,0 +1,258 @@
+[
+  {
+    "limited": false,
+    "round": 1,
+    "version": "baseline",
+    "ready_ms": 907.603833,
+    "login_ms": 127.26233300000001,
+    "dashboard_ms": 66.25925000000078,
+    "warm_dashboard_ms": 6.746874999999264,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "8.73%",
+      "memory": "160.6MiB / 7.748GiB",
+      "cpu_usage_usec": 1121946,
+      "memory_peak_bytes": 177434624
+    }
+  },
+  {
+    "limited": false,
+    "round": 1,
+    "version": "candidate",
+    "ready_ms": 1170.5841660000003,
+    "login_ms": 119.02383299999997,
+    "dashboard_ms": 62.31129199999952,
+    "warm_dashboard_ms": 6.402457999999278,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "4.54%",
+      "memory": "161.1MiB / 7.748GiB",
+      "cpu_usage_usec": 1123173,
+      "memory_peak_bytes": 178167808
+    }
+  },
+  {
+    "limited": false,
+    "round": 2,
+    "version": "candidate",
+    "ready_ms": 904.6478750000002,
+    "login_ms": 117.57045899999952,
+    "dashboard_ms": 64.15570800000125,
+    "warm_dashboard_ms": 6.768832999998864,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "7.02%",
+      "memory": "156.7MiB / 7.748GiB",
+      "cpu_usage_usec": 1067434,
+      "memory_peak_bytes": 172011520
+    }
+  },
+  {
+    "limited": false,
+    "round": 2,
+    "version": "baseline",
+    "ready_ms": 1377.6495830000001,
+    "login_ms": 125.18995799999999,
+    "dashboard_ms": 66.91358299999983,
+    "warm_dashboard_ms": 6.502457999999933,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "5.80%",
+      "memory": "160.6MiB / 7.748GiB",
+      "cpu_usage_usec": 1383331,
+      "memory_peak_bytes": 175828992
+    }
+  },
+  {
+    "limited": false,
+    "round": 3,
+    "version": "baseline",
+    "ready_ms": 1161.3461249999996,
+    "login_ms": 123.5672920000006,
+    "dashboard_ms": 64.58366600000076,
+    "warm_dashboard_ms": 6.423957999999175,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "6.23%",
+      "memory": "160.1MiB / 7.748GiB",
+      "cpu_usage_usec": 1119555,
+      "memory_peak_bytes": 175218688
+    }
+  },
+  {
+    "limited": false,
+    "round": 3,
+    "version": "candidate",
+    "ready_ms": 1003.0978329999982,
+    "login_ms": 131.7692500000014,
+    "dashboard_ms": 69.72124999999707,
+    "warm_dashboard_ms": 6.495666999999372,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "3.38%",
+      "memory": "161MiB / 7.748GiB",
+      "cpu_usage_usec": 1141640,
+      "memory_peak_bytes": 177741824
+    }
+  },
+  {
+    "limited": false,
+    "round": 4,
+    "version": "candidate",
+    "ready_ms": 1171.7973340000008,
+    "login_ms": 121.31570899999744,
+    "dashboard_ms": 64.15983400000158,
+    "warm_dashboard_ms": 6.501165999999614,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "6.37%",
+      "memory": "160.7MiB / 7.748GiB",
+      "cpu_usage_usec": 1236885,
+      "memory_peak_bytes": 178335744
+    }
+  },
+  {
+    "limited": false,
+    "round": 4,
+    "version": "baseline",
+    "ready_ms": 978.1422500000012,
+    "login_ms": 134.5008330000006,
+    "dashboard_ms": 70.98420799999872,
+    "warm_dashboard_ms": 8.51420799999758,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "5.67%",
+      "memory": "160.1MiB / 7.748GiB",
+      "cpu_usage_usec": 1165725,
+      "memory_peak_bytes": 175038464
+    }
+  },
+  {
+    "limited": true,
+    "round": 1,
+    "version": "baseline",
+    "ready_ms": 28157.008333000005,
+    "login_ms": 5900.881583,
+    "dashboard_ms": 3800.9560419999957,
+    "warm_dashboard_ms": 394.79149999999663,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "0.67%",
+      "memory": "152.9MiB / 512MiB",
+      "cpu_usage_usec": 3882855,
+      "memory_peak_bytes": 168189952
+    }
+  },
+  {
+    "limited": true,
+    "round": 1,
+    "version": "candidate",
+    "ready_ms": 25497.864875000007,
+    "login_ms": 5898.708083999992,
+    "dashboard_ms": 3202.928125000014,
+    "warm_dashboard_ms": 395.3529580000037,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "0.93%",
+      "memory": "151.2MiB / 512MiB",
+      "cpu_usage_usec": 3533638,
+      "memory_peak_bytes": 166592512
+    }
+  },
+  {
+    "limited": true,
+    "round": 2,
+    "version": "candidate",
+    "ready_ms": 28472.546124999993,
+    "login_ms": 5801.728916999991,
+    "dashboard_ms": 3503.7735829999974,
+    "warm_dashboard_ms": 398.2967080000037,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "0.87%",
+      "memory": "151.9MiB / 512MiB",
+      "cpu_usage_usec": 3895066,
+      "memory_peak_bytes": 169848832
+    }
+  },
+  {
+    "limited": true,
+    "round": 2,
+    "version": "baseline",
+    "ready_ms": 28831.363374999994,
+    "login_ms": 6101.856040999991,
+    "dashboard_ms": 3792.243457999973,
+    "warm_dashboard_ms": 303.7992499999973,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "0.77%",
+      "memory": "150.9MiB / 512MiB",
+      "cpu_usage_usec": 3936790,
+      "memory_peak_bytes": 166211584
+    }
+  },
+  {
+    "limited": true,
+    "round": 3,
+    "version": "baseline",
+    "ready_ms": 28833.175083000016,
+    "login_ms": 6100.0589159999945,
+    "dashboard_ms": 3809.1890410000246,
+    "warm_dashboard_ms": 393.2288750000055,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "0.80%",
+      "memory": "151.8MiB / 512MiB",
+      "cpu_usage_usec": 3933609,
+      "memory_peak_bytes": 166617088
+    }
+  },
+  {
+    "limited": true,
+    "round": 3,
+    "version": "candidate",
+    "ready_ms": 29307.836416000016,
+    "login_ms": 6006.441000000023,
+    "dashboard_ms": 3791.592707999996,
+    "warm_dashboard_ms": 308.00762499995926,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "1.02%",
+      "memory": "151.9MiB / 512MiB",
+      "cpu_usage_usec": 4003029,
+      "memory_peak_bytes": 168812544
+    }
+  },
+  {
+    "limited": true,
+    "round": 4,
+    "version": "candidate",
+    "ready_ms": 25812.28270899999,
+    "login_ms": 4801.054292000003,
+    "dashboard_ms": 3596.3965419999795,
+    "warm_dashboard_ms": 402.9628330000037,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "0.40%",
+      "memory": "151.9MiB / 512MiB",
+      "cpu_usage_usec": 3488179,
+      "memory_peak_bytes": 166367232
+    }
+  },
+  {
+    "limited": true,
+    "round": 4,
+    "version": "baseline",
+    "ready_ms": 26839.564291999977,
+    "login_ms": 5995.923790999996,
+    "dashboard_ms": 2999.440708999998,
+    "warm_dashboard_ms": 500.4804170000057,
+    "dashboard_bytes": 768,
+    "resources": {
+      "cpu_percent": "0.70%",
+      "memory": "151.3MiB / 512MiB",
+      "cpu_usage_usec": 3668141,
+      "memory_peak_bytes": 165961728
+    }
+  }
+]

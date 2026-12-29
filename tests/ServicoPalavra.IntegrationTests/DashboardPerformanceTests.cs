@@ -17,7 +17,7 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
     public DashboardPerformanceTests(SecurityWebApplicationFactory factory) => _factory = factory;
 
     [Fact]
-    public async Task Dashboard_without_active_plan_uses_exactly_four_read_commands()
+    public async Task Dashboard_without_active_plan_uses_four_read_commands_plus_session_validation()
     {
         var (client, _) = await RegisterUserAsync();
 
@@ -25,27 +25,33 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
 
         var response = await client.GetAsync("/api/dashboard/me");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(4, _factory.DashboardCommandCounter.Count);
+        Assert.Equal(5, _factory.DashboardCommandCounter.Count);
     }
 
-    [Fact]
-    public async Task Dashboard_with_active_plan_and_today_reading_uses_exactly_five_read_commands()
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(-5, false)]
+    [InlineData(-5, true)]
+    public async Task Dashboard_with_an_active_plan_uses_four_read_commands_plus_session_validation(int daysFromToday, bool complete)
     {
         var (client, userId) = await RegisterUserAsync();
         var planId = Guid.NewGuid();
+        var dayId = Guid.NewGuid();
+        DateOnly scheduledDate;
 
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var today = scope.ServiceProvider.GetRequiredService<ICalendarClock>().Today;
+            var today = scope.ServiceProvider.GetRequiredService<ICalendarClock>().GetCurrent().Today;
+            scheduledDate = today.AddDays(daysFromToday);
             db.PlanosBiblicosUsuario.Add(new PlanoBiblicoUsuario
             {
                 Id = planId,
                 UsuarioId = userId,
                 Nome = "Plano performance",
                 DuracaoDias = 1,
-                DataInicio = today,
-                DataFimPrevista = today,
+                DataInicio = scheduledDate,
+                DataFimPrevista = scheduledDate,
                 ModoCriacao = ModoCriacaoPlanoBiblico.NovoDoInicio,
                 Ativo = true,
                 Status = StatusPlanoBiblico.Ativo,
@@ -53,14 +59,26 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
             });
             db.PlanosBiblicosDias.Add(new PlanoBiblicoDia
             {
-                Id = Guid.NewGuid(),
+                Id = dayId,
                 PlanoBiblicoUsuarioId = planId,
                 DiaNumero = 1,
                 MesNumero = 1,
-                DataPrevista = today,
+                DataPrevista = scheduledDate,
                 LeiturasTexto = "Evangelho de Joao 1",
                 CriadoEm = DateTime.UtcNow
             });
+            if (complete)
+            {
+                db.ProgressosLeitura.Add(new ProgressoLeitura
+                {
+                    Id = Guid.NewGuid(),
+                    UsuarioId = userId,
+                    PlanoBiblicoDiaId = dayId,
+                    Concluido = true,
+                    ConcluidoEm = DateTime.UtcNow,
+                    CriadoEm = DateTime.UtcNow
+                });
+            }
             await db.SaveChangesAsync();
         }
 
@@ -73,7 +91,19 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var data = document.RootElement.GetProperty("data");
         Assert.Equal(planId, data.GetProperty("planoBiblicoAtivo").GetProperty("id").GetGuid());
-        Assert.Equal(1, data.GetProperty("leituraHoje").GetProperty("diaNumero").GetInt32());
+        var atrasos = data.GetProperty("planoBiblicoAtivo").GetProperty("calendarioAtrasos");
+        Assert.Equal(scheduledDate.AddDays(-daysFromToday), atrasos.GetProperty("hoje").Deserialize<DateOnly>());
+        Assert.Equal(daysFromToday < 0 && !complete ? 1 : 0, atrasos.GetProperty("diasEmAtraso").GetInt32());
+        var leitura = data.GetProperty("leituraHoje");
+        if (complete)
+        {
+            Assert.Equal(JsonValueKind.Null, leitura.ValueKind);
+        }
+        else
+        {
+            Assert.Equal(1, leitura.GetProperty("diaNumero").GetInt32());
+            Assert.Equal(scheduledDate, leitura.GetProperty("dataPrevista").Deserialize<DateOnly>());
+        }
     }
 
     private async Task<(HttpClient Client, Guid UserId)> RegisterUserAsync()
@@ -95,6 +125,62 @@ public sealed class DashboardPerformanceTests : IClassFixture<SecurityWebApplica
             .GetGuid();
 
         return (client, userId);
+    }
+
+    [Fact]
+    public async Task Dashboard_next_reading_ignores_other_users_progress_and_advances_after_completion()
+    {
+        var (client, userId) = await RegisterUserAsync();
+        var (_, otherId) = await RegisterUserAsync();
+        var planId = Guid.NewGuid();
+        var firstDay = Guid.NewGuid();
+        var secondDay = Guid.NewGuid();
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var today = scope.ServiceProvider.GetRequiredService<ICalendarClock>().GetCurrent().Today;
+            db.PlanosBiblicosUsuario.Add(new PlanoBiblicoUsuario
+            {
+                Id = planId, UsuarioId = userId, Nome = "Plano isolamento", DuracaoDias = 2,
+                DataInicio = today, DataFimPrevista = today.AddDays(1),
+                ModoCriacao = ModoCriacaoPlanoBiblico.NovoDoInicio,
+                Ativo = true, Status = StatusPlanoBiblico.Ativo, CriadoEm = DateTime.UtcNow
+            });
+            foreach (var (id, number) in new[] { (firstDay, 1), (secondDay, 2) })
+                db.PlanosBiblicosDias.Add(new PlanoBiblicoDia
+                {
+                    Id = id, PlanoBiblicoUsuarioId = planId, DiaNumero = number, MesNumero = 1,
+                    DataPrevista = today.AddDays(number - 1), CriadoEm = DateTime.UtcNow
+                });
+            db.ProgressosLeitura.Add(new ProgressoLeitura
+            {
+                Id = Guid.NewGuid(), UsuarioId = otherId, PlanoBiblicoDiaId = firstDay,
+                Concluido = true, ConcluidoEm = DateTime.UtcNow, CriadoEm = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        async Task<Guid> ReadNextAsync()
+        {
+            using var response = await client.GetAsync("/api/dashboard/me");
+            response.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            return json.RootElement.GetProperty("data").GetProperty("leituraHoje").GetProperty("diaId").GetGuid();
+        }
+
+        Assert.Equal(firstDay, await ReadNextAsync());
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.ProgressosLeitura.Add(new ProgressoLeitura
+            {
+                Id = Guid.NewGuid(), UsuarioId = userId, PlanoBiblicoDiaId = firstDay,
+                Concluido = true, ConcluidoEm = DateTime.UtcNow, CriadoEm = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(secondDay, await ReadNextAsync());
     }
 
     private static async Task EnsureCsrfAsync(HttpClient client)

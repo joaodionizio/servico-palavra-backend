@@ -1,0 +1,10 @@
+{"stage": "index_create", "name": "plans_user", "bytes": 16384, "build_ms": 106.94537500057777}
+{"stage": "index_create", "name": "plans_history", "bytes": 16384, "build_ms": 108.70729199996276}
+{"stage": "index_create", "name": "days_order", "bytes": 4005888, "build_ms": 143.43770800041966}
+{"stage": "index_create", "name": "favorites_order", "bytes": 65536, "build_ms": 110.25100000006205}
+{"stage": "index_create", "name": "progress_order", "bytes": 65536, "build_ms": 113.93779099944368}
+{"stage": "index_create", "name": "contents_order", "bytes": 1671168, "build_ms": 102.316124999561}
+{"stage": "index_create", "name": "dashboard_contents", "bytes": 1015808, "build_ms": 98.37237500050833}
+{"stage": "index_create", "name": "trgm_titulo", "bytes": 1171456, "build_ms": 121.39195899999322}
+{"stage": "index_create", "name": "trgm_resumo", "bytes": 966656, "build_ms": 113.50504199981515}
+{"stage": "index_create", "name": "trgm_descricao", "bytes": 1196032, "build_ms": 1725.5192089996854}

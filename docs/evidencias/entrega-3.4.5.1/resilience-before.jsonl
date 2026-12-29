@@ -1,0 +1,7 @@
+{"stage": "terminate_connections", "terminated": 12, "first": {"status": 500, "ms": 6.525499999952444, "session_cookie": true}, "recovery": [{"status": 200, "ms": 30.636542000138434, "session_cookie": true}]}
+{"stage": "cancel_query", "blocked": 1, "canceled": 1, "response": {"status": 500, "ms": 86.9018329995015, "session_cookie": true}, "recovery": [{"status": 200, "ms": 16.126792000250134, "session_cookie": true}]}
+{"stage": "pool_and_command_timeout", "blocked": 1, "responses": [{"status": 500, "ms": 3624.8204999992595, "session_cookie": true}, {"status": 500, "ms": 1426.646625000103, "session_cookie": true}, {"status": 500, "ms": 1425.3996669995104, "session_cookie": true}, {"status": 500, "ms": 1425.1617500003704, "session_cookie": true}, {"status": 500, "ms": 3624.3022910002765, "session_cookie": true}, {"status": 500, "ms": 1425.0363329992979, "session_cookie": true}], "recovery": [{"status": 200, "ms": 35.43974999956845, "session_cookie": true}]}
+{"stage": "pool_recovered", "response": {"status": 200, "ms": 144.80762499988487, "session_cookie": true}}
+{"stage": "temporary_pause", "status": 0, "ms": 1001.3603329998659, "recovery": [{"status": 200, "ms": 33.36783399936394, "session_cookie": true}]}
+{"stage": "postgres_restart", "unavailable": {"status": 500, "ms": 4.513292000410729, "session_cookie": true}, "ready_ms": 61.28945799991925, "recovery": [{"status": 200, "ms": 30.71612500025367, "session_cookie": true}]}
+{"stage": "revocation", "response": {"status": 401, "ms": 5.996542000502814, "session_cookie": true}}

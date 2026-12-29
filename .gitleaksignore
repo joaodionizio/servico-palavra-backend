@@ -1,0 +1,12 @@
+# Entrega 2.4: falsos positivos no commit histórico 2.3.4.
+# Senhas de contas criadas pelo fixture de integração e descartadas após os testes.
+fbfdcd67de69dceef17e5ab578751ecb89655c27:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:26
+fbfdcd67de69dceef17e5ab578751ecb89655c27:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:27
+fbfdcd67de69dceef17e5ab578751ecb89655c27:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:141
+# Entrega 3.2: merge local preserva exatamente os três fixtures da 2.3.4.
+# O mesmo arquivo da candidata tem as linhas 26, 27 e 173 idênticas às 26, 27 e 141 já verificadas.
+04dd17fb77b1dbd33c0e58b868edb73e93745a3b:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:26
+04dd17fb77b1dbd33c0e58b868edb73e93745a3b:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:27
+04dd17fb77b1dbd33c0e58b868edb73e93745a3b:tests/ServicoPalavra.IntegrationTests/PasswordSecurityTests.cs:generic-api-key:173
+# RC V14. Tag Docker local instrumented-arm64 do argumento --after no exemplo da 3.3.
+5b6e5585c67f3f76b04a303fdc1f04707b04d417:tools/benchmark/README.md:generic-api-key:11

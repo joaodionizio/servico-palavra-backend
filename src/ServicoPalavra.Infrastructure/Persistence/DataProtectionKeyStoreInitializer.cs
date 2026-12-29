@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -20,10 +21,12 @@ internal sealed class DataProtectionKeyStoreInitializer : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        var started = Stopwatch.GetTimestamp();
         using var scope = _serviceProvider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DataProtectionDbContext>();
         await db.Database.MigrateAsync(cancellationToken);
-        _logger.LogInformation("Data Protection key store ready using persistent database storage");
+        _logger.LogInformation(new EventId(3302, "BootstrapStage"),
+            "Bootstrap {Stage} {DurationMs}", "data_protection_store", Math.Round(Stopwatch.GetElapsedTime(started).TotalMilliseconds, 1));
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

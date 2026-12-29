@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using ServicoPalavra.Application.Abstractions;
+using ServicoPalavra.Application.Conteudos;
 using ServicoPalavra.Domain.Entities;
 using ServicoPalavra.Domain.Enums;
 
@@ -10,75 +11,62 @@ public sealed class ConteudoRepository : IConteudoRepository
     private readonly AppDbContext _db;
     public ConteudoRepository(AppDbContext db) => _db = db;
     public async Task<IReadOnlyList<Conteudo>> ListPublicadosAsync(CancellationToken cancellationToken = default) => await ReadQuery().Where(x => x.Publicado).OrderBy(x => x.Ordem).ThenBy(x => x.Titulo).ToListAsync(cancellationToken);
-    public async Task<(IReadOnlyList<Conteudo> Items, int Total)> ListPublicadosAsync(string? busca, string? categoriaSlug, TipoConteudo? tipo, int skip, int take, CancellationToken cancellationToken = default)
+    public async Task<(IReadOnlyList<ConteudoResumoResponse> Items, int Total)> ListPublicadosAsync(string? busca, string? categoriaSlug, TipoConteudo? tipo, int skip, int take, CancellationToken cancellationToken = default)
     {
-        var query = ReadQuery().Where(x => x.Publicado);
-
-        if (!string.IsNullOrWhiteSpace(busca))
-        {
-            var term = busca.Trim();
-            query = query.Where(x => x.Titulo.Contains(term) || (x.Resumo != null && x.Resumo.Contains(term)) || (x.Descricao != null && x.Descricao.Contains(term)));
-        }
-
-        if (!string.IsNullOrWhiteSpace(categoriaSlug))
-        {
-            var slug = categoriaSlug.Trim();
-            query = query.Where(x => x.CategoriaConteudo != null && x.CategoriaConteudo.Ativo && x.CategoriaConteudo.Slug == slug);
-        }
-
-        if (tipo.HasValue)
-        {
-            query = query.Where(x => x.Tipo == tipo.Value);
-        }
-
+        var query = Filtrar(_db.Conteudos.AsNoTracking().Where(x => x.Publicado), busca, categoriaSlug, tipo, categoriaAtiva: true);
         var total = await query.CountAsync(cancellationToken);
-        var items = await query
-            .OrderBy(x => x.Ordem)
-            .ThenByDescending(x => x.PublicadoEm ?? x.CriadoEm)
-            .ThenBy(x => x.Titulo)
-            .Skip(skip)
-            .Take(take)
+        var items = await Pagina(query, skip, take)
+            .Select(x => new ConteudoResumoResponse(x.Id, x.Titulo, x.Slug, x.Resumo, x.Tipo, x.Origem,
+                x.Url, x.UrlThumbnail, x.DuracaoMinutos, x.CategoriaConteudoId,
+                x.CategoriaConteudo == null ? null : x.CategoriaConteudo.Nome, x.Destaque, x.PublicadoEm))
             .ToListAsync(cancellationToken);
 
         return (items, total);
     }
-    public async Task<(IReadOnlyList<Conteudo> Items, int Total)> ListAdminAsync(string? busca, string? categoriaSlug, TipoConteudo? tipo, bool? publicado, int skip, int take, CancellationToken cancellationToken = default)
+    public async Task<(IReadOnlyList<ConteudoAdminResumoResponse> Items, int Total)> ListAdminAsync(string? busca, string? categoriaSlug, TipoConteudo? tipo, bool? publicado, int skip, int take, CancellationToken cancellationToken = default)
     {
-        var query = ReadQuery();
-
-        if (!string.IsNullOrWhiteSpace(busca))
-        {
-            var term = busca.Trim();
-            query = query.Where(x => x.Titulo.Contains(term) || (x.Resumo != null && x.Resumo.Contains(term)) || (x.Descricao != null && x.Descricao.Contains(term)));
-        }
-
-        if (!string.IsNullOrWhiteSpace(categoriaSlug))
-        {
-            var slug = categoriaSlug.Trim();
-            query = query.Where(x => x.CategoriaConteudo != null && x.CategoriaConteudo.Slug == slug);
-        }
-
-        if (tipo.HasValue)
-        {
-            query = query.Where(x => x.Tipo == tipo.Value);
-        }
-
+        var query = Filtrar(_db.Conteudos.AsNoTracking(), busca, categoriaSlug, tipo, categoriaAtiva: false);
         if (publicado.HasValue)
         {
             query = query.Where(x => x.Publicado == publicado.Value);
         }
 
         var total = await query.CountAsync(cancellationToken);
-        var items = await query
-            .OrderBy(x => x.Ordem)
-            .ThenByDescending(x => x.PublicadoEm ?? x.CriadoEm)
-            .ThenBy(x => x.Titulo)
-            .Skip(skip)
-            .Take(take)
+        var items = await Pagina(query, skip, take)
+            .Select(x => new ConteudoAdminResumoResponse(x.Id, x.Titulo, x.Slug, x.Resumo, x.Tipo, x.Origem,
+                x.UrlThumbnail, x.DuracaoMinutos, x.CategoriaConteudoId,
+                x.CategoriaConteudo == null ? null : x.CategoriaConteudo.Nome, x.Publicado, x.Destaque, x.Ordem, x.PublicadoEm))
             .ToListAsync(cancellationToken);
-
         return (items, total);
     }
+
+    private static IQueryable<Conteudo> Filtrar(IQueryable<Conteudo> query, string? busca, string? categoriaSlug,
+        TipoConteudo? tipo, bool categoriaAtiva)
+    {
+        if (!string.IsNullOrWhiteSpace(busca))
+        {
+            var term = busca.Trim();
+            query = query.Where(x => x.Titulo.Contains(term) || (x.Resumo != null && x.Resumo.Contains(term)) || (x.Descricao != null && x.Descricao.Contains(term)));
+        }
+
+        if (!string.IsNullOrWhiteSpace(categoriaSlug))
+        {
+            var slug = categoriaSlug.Trim();
+            query = query.Where(x => x.CategoriaConteudo != null &&
+                (!categoriaAtiva || x.CategoriaConteudo.Ativo) && x.CategoriaConteudo.Slug == slug);
+        }
+
+        if (tipo.HasValue)
+        {
+            query = query.Where(x => x.Tipo == tipo.Value);
+        }
+
+        return query;
+    }
+
+    private static IQueryable<Conteudo> Pagina(IQueryable<Conteudo> query, int skip, int take) =>
+        query.OrderBy(x => x.Ordem).ThenByDescending(x => x.PublicadoEm ?? x.CriadoEm)
+            .ThenBy(x => x.Titulo).ThenBy(x => x.Id).Skip(skip).Take(take);
     public Task<Conteudo?> GetByIdAsync(Guid id, bool includePrivate = false, CancellationToken cancellationToken = default) => Query().FirstOrDefaultAsync(x => x.Id == id && (includePrivate || x.Publicado), cancellationToken);
     public Task<Conteudo?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
     {

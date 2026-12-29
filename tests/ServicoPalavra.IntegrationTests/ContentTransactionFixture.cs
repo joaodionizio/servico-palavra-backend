@@ -1,6 +1,9 @@
 using System.Data.Common;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using ServicoPalavra.Infrastructure.Persistence;
 
 namespace ServicoPalavra.IntegrationTests;
 
@@ -38,6 +41,30 @@ public sealed class ContentTransactionFixture : IDisposable
 
     internal DatabasePause PauseNextMaterialDeletion() => _materialDeletion.Pause.Schedule();
     internal DatabasePause PauseNextCommit() => _commit.Pause.Schedule();
+
+    internal static async Task<int> WaitForBlockedOperationAsync(IServiceProvider services, Task operation, int blocker)
+    {
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.True(db.Database.IsNpgsql());
+        using var timeout = new CancellationTokenSource(Timeout);
+        var blocked = db.Database.SqlQuery<int>($"""
+            SELECT pid AS "Value" FROM pg_stat_activity
+            WHERE datname = current_database() AND {blocker} = ANY(pg_blocking_pids(pid))
+            """);
+        using var poll = new PeriodicTimer(TimeSpan.FromMilliseconds(25));
+        while (true)
+        {
+            Assert.False(operation.IsCompleted, "The operation completed before PostgreSQL reported a lock wait.");
+            var waiter = await blocked.FirstOrDefaultAsync(timeout.Token);
+            if (waiter != 0)
+            {
+                return waiter;
+            }
+
+            await poll.WaitForNextTickAsync(timeout.Token);
+        }
+    }
 
     public void Dispose() => Factory.Dispose();
 

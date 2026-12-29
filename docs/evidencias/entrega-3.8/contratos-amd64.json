@@ -1,0 +1,57 @@
+{
+  "openapi": {
+    "initial": {
+      "paths": 39,
+      "schemas": 17,
+      "sha256": "64d122a985b1b7376843acba44f3a83c94fdaab430b5f601d0d28d333cc6163c"
+    },
+    "baseline": {
+      "paths": 41,
+      "schemas": 17,
+      "sha256": "2877b1a725b198c291e66c4c706e1f8355d07784f77dd8444be4e5bb2ef55dbd"
+    },
+    "final": {
+      "paths": 41,
+      "schemas": 17,
+      "sha256": "2877b1a725b198c291e66c4c706e1f8355d07784f77dd8444be4e5bb2ef55dbd"
+    }
+  },
+  "differences": {
+    "initial-final": {
+      "paths": {
+        "added": [
+          "/api/planos-biblicos/me/ativo/cronograma",
+          "/api/planos-biblicos/me/ativo/resumo"
+        ],
+        "removed": [],
+        "changed": []
+      },
+      "schemas": {
+        "added": [],
+        "removed": [],
+        "changed": []
+      }
+    },
+    "baseline-final": {
+      "paths": {
+        "added": [],
+        "removed": [],
+        "changed": []
+      },
+      "schemas": {
+        "added": [],
+        "removed": [],
+        "changed": []
+      }
+    }
+  },
+  "amd64_emulation": {
+    "ready": true,
+    "checks": {
+      "/api/auth/me": 200,
+      "/api/dashboard/me": 200,
+      "/api/planos-biblicos/me/ativo/resumo": 200
+    },
+    "performance_comparable": false
+  }
+}

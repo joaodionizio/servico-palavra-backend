@@ -1,3 +1,5 @@
+using ServicoPalavra.Application.PlanosBiblicos;
+
 namespace ServicoPalavra.Application.Dashboard;
 
 public sealed record DashboardMeResponse(
@@ -52,7 +54,10 @@ public sealed record DashboardPlanoBiblicoResumoResponse(
     DateOnly DataFimPrevista,
     int DiasConcluidos,
     int TotalDias,
-    decimal Percentual);
+    decimal Percentual)
+{
+    public CalendarioAtrasosResumoResponse? CalendarioAtrasos { get; init; }
+}
 
 public sealed record DashboardLeituraHojeResponse(
     Guid DiaId,

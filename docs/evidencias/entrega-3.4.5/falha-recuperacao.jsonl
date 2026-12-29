@@ -1,0 +1,2 @@
+{"stage": "failure_recovery", "attempt": 1, "terminated": 12, "status": 500, "ms": 70.24949999959063, "commands": 0, "opens": 1}
+{"stage": "failure_recovery", "attempt": 2, "terminated": 0, "status": 200, "ms": 20.865791999312933, "commands": 5, "opens": 5}

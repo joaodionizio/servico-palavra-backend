@@ -1,0 +1,326 @@
+[
+  {
+    "tablename": "AspNetRoleClaims",
+    "indexname": "IX_AspNetRoleClaims_RoleId",
+    "indexdef": "CREATE INDEX \"IX_AspNetRoleClaims_RoleId\" ON public.\"AspNetRoleClaims\" USING btree (\"RoleId\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "AspNetRoleClaims",
+    "indexname": "PK_AspNetRoleClaims",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_AspNetRoleClaims\" ON public.\"AspNetRoleClaims\" USING btree (\"Id\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "AspNetRoles",
+    "indexname": "PK_AspNetRoles",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_AspNetRoles\" ON public.\"AspNetRoles\" USING btree (\"Id\")",
+    "bytes": 16384
+  },
+  {
+    "tablename": "AspNetRoles",
+    "indexname": "RoleNameIndex",
+    "indexdef": "CREATE UNIQUE INDEX \"RoleNameIndex\" ON public.\"AspNetRoles\" USING btree (\"NormalizedName\")",
+    "bytes": 16384
+  },
+  {
+    "tablename": "AspNetUserClaims",
+    "indexname": "IX_AspNetUserClaims_UserId",
+    "indexdef": "CREATE INDEX \"IX_AspNetUserClaims_UserId\" ON public.\"AspNetUserClaims\" USING btree (\"UserId\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "AspNetUserClaims",
+    "indexname": "PK_AspNetUserClaims",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_AspNetUserClaims\" ON public.\"AspNetUserClaims\" USING btree (\"Id\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "AspNetUserLogins",
+    "indexname": "IX_AspNetUserLogins_UserId",
+    "indexdef": "CREATE INDEX \"IX_AspNetUserLogins_UserId\" ON public.\"AspNetUserLogins\" USING btree (\"UserId\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "AspNetUserLogins",
+    "indexname": "PK_AspNetUserLogins",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_AspNetUserLogins\" ON public.\"AspNetUserLogins\" USING btree (\"LoginProvider\", \"ProviderKey\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "AspNetUserRoles",
+    "indexname": "IX_AspNetUserRoles_RoleId",
+    "indexdef": "CREATE INDEX \"IX_AspNetUserRoles_RoleId\" ON public.\"AspNetUserRoles\" USING btree (\"RoleId\")",
+    "bytes": 16384
+  },
+  {
+    "tablename": "AspNetUserRoles",
+    "indexname": "PK_AspNetUserRoles",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_AspNetUserRoles\" ON public.\"AspNetUserRoles\" USING btree (\"UserId\", \"RoleId\")",
+    "bytes": 16384
+  },
+  {
+    "tablename": "AspNetUserTokens",
+    "indexname": "PK_AspNetUserTokens",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_AspNetUserTokens\" ON public.\"AspNetUserTokens\" USING btree (\"UserId\", \"LoginProvider\", \"Name\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "BaseBiblica",
+    "indexname": "IX_BaseBiblica_Ordem",
+    "indexdef": "CREATE UNIQUE INDEX \"IX_BaseBiblica_Ordem\" ON public.\"BaseBiblica\" USING btree (\"Ordem\")",
+    "bytes": 49152
+  },
+  {
+    "tablename": "BaseBiblica",
+    "indexname": "PK_BaseBiblica",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_BaseBiblica\" ON public.\"BaseBiblica\" USING btree (\"Id\")",
+    "bytes": 81920
+  },
+  {
+    "tablename": "CategoriasConteudo",
+    "indexname": "IX_CategoriasConteudo_Slug",
+    "indexdef": "CREATE UNIQUE INDEX \"IX_CategoriasConteudo_Slug\" ON public.\"CategoriasConteudo\" USING btree (\"Slug\")",
+    "bytes": 16384
+  },
+  {
+    "tablename": "CategoriasConteudo",
+    "indexname": "PK_CategoriasConteudo",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_CategoriasConteudo\" ON public.\"CategoriasConteudo\" USING btree (\"Id\")",
+    "bytes": 16384
+  },
+  {
+    "tablename": "Conteudos",
+    "indexname": "IX_Conteudos_CategoriaConteudoId",
+    "indexdef": "CREATE INDEX \"IX_Conteudos_CategoriaConteudoId\" ON public.\"Conteudos\" USING btree (\"CategoriaConteudoId\")",
+    "bytes": 229376
+  },
+  {
+    "tablename": "Conteudos",
+    "indexname": "IX_Conteudos_CriadoPorUsuarioId",
+    "indexdef": "CREATE INDEX \"IX_Conteudos_CriadoPorUsuarioId\" ON public.\"Conteudos\" USING btree (\"CriadoPorUsuarioId\")",
+    "bytes": 221184
+  },
+  {
+    "tablename": "Conteudos",
+    "indexname": "IX_Conteudos_Slug",
+    "indexdef": "CREATE UNIQUE INDEX \"IX_Conteudos_Slug\" ON public.\"Conteudos\" USING btree (\"Slug\")",
+    "bytes": 1261568
+  },
+  {
+    "tablename": "Conteudos",
+    "indexname": "PK_Conteudos",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_Conteudos\" ON public.\"Conteudos\" USING btree (\"Id\")",
+    "bytes": 1171456
+  },
+  {
+    "tablename": "DataProtectionKeys",
+    "indexname": "PK_DataProtectionKeys",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_DataProtectionKeys\" ON public.\"DataProtectionKeys\" USING btree (\"Id\")",
+    "bytes": 16384
+  },
+  {
+    "tablename": "Favoritos",
+    "indexname": "IX_Favoritos_ConteudoId",
+    "indexdef": "CREATE INDEX \"IX_Favoritos_ConteudoId\" ON public.\"Favoritos\" USING btree (\"ConteudoId\")",
+    "bytes": 40960
+  },
+  {
+    "tablename": "Favoritos",
+    "indexname": "IX_Favoritos_UsuarioId_ConteudoId",
+    "indexdef": "CREATE UNIQUE INDEX \"IX_Favoritos_UsuarioId_ConteudoId\" ON public.\"Favoritos\" USING btree (\"UsuarioId\", \"ConteudoId\")",
+    "bytes": 90112
+  },
+  {
+    "tablename": "Favoritos",
+    "indexname": "PK_Favoritos",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_Favoritos\" ON public.\"Favoritos\" USING btree (\"Id\")",
+    "bytes": 57344
+  },
+  {
+    "tablename": "MateriaisApoio",
+    "indexname": "IX_MateriaisApoio_ConteudoId",
+    "indexdef": "CREATE INDEX \"IX_MateriaisApoio_ConteudoId\" ON public.\"MateriaisApoio\" USING btree (\"ConteudoId\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "MateriaisApoio",
+    "indexname": "PK_MateriaisApoio",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_MateriaisApoio\" ON public.\"MateriaisApoio\" USING btree (\"Id\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "PasswordResetEmailReservations",
+    "indexname": "IX_PasswordResetEmailReservations_ReservedAt",
+    "indexdef": "CREATE INDEX \"IX_PasswordResetEmailReservations_ReservedAt\" ON public.\"PasswordResetEmailReservations\" USING btree (\"ReservedAt\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "PasswordResetEmailReservations",
+    "indexname": "PK_PasswordResetEmailReservations",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_PasswordResetEmailReservations\" ON public.\"PasswordResetEmailReservations\" USING btree (\"Id\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "PasswordResetEmailWork",
+    "indexname": "IX_PasswordResetEmailWork_RequestedAt",
+    "indexdef": "CREATE INDEX \"IX_PasswordResetEmailWork_RequestedAt\" ON public.\"PasswordResetEmailWork\" USING btree (\"RequestedAt\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "PasswordResetEmailWork",
+    "indexname": "IX_PasswordResetEmailWork_State_LeaseUntil",
+    "indexdef": "CREATE INDEX \"IX_PasswordResetEmailWork_State_LeaseUntil\" ON public.\"PasswordResetEmailWork\" USING btree (\"State\", \"LeaseUntil\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "PasswordResetEmailWork",
+    "indexname": "IX_PasswordResetEmailWork_State_NextAttemptAt",
+    "indexdef": "CREATE INDEX \"IX_PasswordResetEmailWork_State_NextAttemptAt\" ON public.\"PasswordResetEmailWork\" USING btree (\"State\", \"NextAttemptAt\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "PasswordResetEmailWork",
+    "indexname": "PK_PasswordResetEmailWork",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_PasswordResetEmailWork\" ON public.\"PasswordResetEmailWork\" USING btree (\"IdentityKey\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "Perfis",
+    "indexname": "IX_Perfis_Nome",
+    "indexdef": "CREATE UNIQUE INDEX \"IX_Perfis_Nome\" ON public.\"Perfis\" USING btree (\"Nome\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "Perfis",
+    "indexname": "PK_Perfis",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_Perfis\" ON public.\"Perfis\" USING btree (\"Id\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "PlanosBiblicosDias",
+    "indexname": "IX_PlanosBiblicosDias_PlanoBiblicoUsuarioId",
+    "indexdef": "CREATE INDEX \"IX_PlanosBiblicosDias_PlanoBiblicoUsuarioId\" ON public.\"PlanosBiblicosDias\" USING btree (\"PlanoBiblicoUsuarioId\")",
+    "bytes": 647168
+  },
+  {
+    "tablename": "PlanosBiblicosDias",
+    "indexname": "PK_PlanosBiblicosDias",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_PlanosBiblicosDias\" ON public.\"PlanosBiblicosDias\" USING btree (\"Id\")",
+    "bytes": 2449408
+  },
+  {
+    "tablename": "PlanosBiblicosDiasCapitulos",
+    "indexname": "IX_PlanosBiblicosDiasCapitulos_BaseBiblicaId",
+    "indexdef": "CREATE INDEX \"IX_PlanosBiblicosDiasCapitulos_BaseBiblicaId\" ON public.\"PlanosBiblicosDiasCapitulos\" USING btree (\"BaseBiblicaId\")",
+    "bytes": 1196032
+  },
+  {
+    "tablename": "PlanosBiblicosDiasCapitulos",
+    "indexname": "IX_PlanosBiblicosDiasCapitulos_PlanoBiblicoDiaId",
+    "indexdef": "CREATE INDEX \"IX_PlanosBiblicosDiasCapitulos_PlanoBiblicoDiaId\" ON public.\"PlanosBiblicosDiasCapitulos\" USING btree (\"PlanoBiblicoDiaId\")",
+    "bytes": 4669440
+  },
+  {
+    "tablename": "PlanosBiblicosDiasCapitulos",
+    "indexname": "PK_PlanosBiblicosDiasCapitulos",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_PlanosBiblicosDiasCapitulos\" ON public.\"PlanosBiblicosDiasCapitulos\" USING btree (\"Id\")",
+    "bytes": 4997120
+  },
+  {
+    "tablename": "PlanosBiblicosUsuario",
+    "indexname": "IX_PlanosBiblicosUsuario_PlanoOrigemId",
+    "indexdef": "CREATE INDEX \"IX_PlanosBiblicosUsuario_PlanoOrigemId\" ON public.\"PlanosBiblicosUsuario\" USING btree (\"PlanoOrigemId\")",
+    "bytes": 16384
+  },
+  {
+    "tablename": "PlanosBiblicosUsuario",
+    "indexname": "IX_PlanosBiblicosUsuario_UsuarioId",
+    "indexdef": "CREATE INDEX \"IX_PlanosBiblicosUsuario_UsuarioId\" ON public.\"PlanosBiblicosUsuario\" USING btree (\"UsuarioId\")",
+    "bytes": 16384
+  },
+  {
+    "tablename": "PlanosBiblicosUsuario",
+    "indexname": "PK_PlanosBiblicosUsuario",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_PlanosBiblicosUsuario\" ON public.\"PlanosBiblicosUsuario\" USING btree (\"Id\")",
+    "bytes": 16384
+  },
+  {
+    "tablename": "PosicoesBiblicasUsuario",
+    "indexname": "IX_PosicoesBiblicasUsuario_UltimaBaseBiblicaConcluidaId",
+    "indexdef": "CREATE INDEX \"IX_PosicoesBiblicasUsuario_UltimaBaseBiblicaConcluidaId\" ON public.\"PosicoesBiblicasUsuario\" USING btree (\"UltimaBaseBiblicaConcluidaId\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "PosicoesBiblicasUsuario",
+    "indexname": "IX_PosicoesBiblicasUsuario_UsuarioId",
+    "indexdef": "CREATE UNIQUE INDEX \"IX_PosicoesBiblicasUsuario_UsuarioId\" ON public.\"PosicoesBiblicasUsuario\" USING btree (\"UsuarioId\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "PosicoesBiblicasUsuario",
+    "indexname": "PK_PosicoesBiblicasUsuario",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_PosicoesBiblicasUsuario\" ON public.\"PosicoesBiblicasUsuario\" USING btree (\"Id\")",
+    "bytes": 8192
+  },
+  {
+    "tablename": "ProgressosConteudo",
+    "indexname": "IX_ProgressosConteudo_ConteudoId",
+    "indexdef": "CREATE INDEX \"IX_ProgressosConteudo_ConteudoId\" ON public.\"ProgressosConteudo\" USING btree (\"ConteudoId\")",
+    "bytes": 40960
+  },
+  {
+    "tablename": "ProgressosConteudo",
+    "indexname": "IX_ProgressosConteudo_UsuarioId_ConteudoId",
+    "indexdef": "CREATE UNIQUE INDEX \"IX_ProgressosConteudo_UsuarioId_ConteudoId\" ON public.\"ProgressosConteudo\" USING btree (\"UsuarioId\", \"ConteudoId\")",
+    "bytes": 90112
+  },
+  {
+    "tablename": "ProgressosConteudo",
+    "indexname": "PK_ProgressosConteudo",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_ProgressosConteudo\" ON public.\"ProgressosConteudo\" USING btree (\"Id\")",
+    "bytes": 57344
+  },
+  {
+    "tablename": "ProgressosLeitura",
+    "indexname": "IX_ProgressosLeitura_PlanoBiblicoDiaId",
+    "indexdef": "CREATE INDEX \"IX_ProgressosLeitura_PlanoBiblicoDiaId\" ON public.\"ProgressosLeitura\" USING btree (\"PlanoBiblicoDiaId\")",
+    "bytes": 1671168
+  },
+  {
+    "tablename": "ProgressosLeitura",
+    "indexname": "IX_ProgressosLeitura_UsuarioId_PlanoBiblicoDiaId",
+    "indexdef": "CREATE UNIQUE INDEX \"IX_ProgressosLeitura_UsuarioId_PlanoBiblicoDiaId\" ON public.\"ProgressosLeitura\" USING btree (\"UsuarioId\", \"PlanoBiblicoDiaId\")",
+    "bytes": 2539520
+  },
+  {
+    "tablename": "ProgressosLeitura",
+    "indexname": "PK_ProgressosLeitura",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_ProgressosLeitura\" ON public.\"ProgressosLeitura\" USING btree (\"Id\")",
+    "bytes": 1589248
+  },
+  {
+    "tablename": "Usuarios",
+    "indexname": "EmailIndex",
+    "indexdef": "CREATE INDEX \"EmailIndex\" ON public.\"Usuarios\" USING btree (\"NormalizedEmail\")",
+    "bytes": 16384
+  },
+  {
+    "tablename": "Usuarios",
+    "indexname": "PK_Usuarios",
+    "indexdef": "CREATE UNIQUE INDEX \"PK_Usuarios\" ON public.\"Usuarios\" USING btree (\"Id\")",
+    "bytes": 16384
+  },
+  {
+    "tablename": "Usuarios",
+    "indexname": "UserNameIndex",
+    "indexdef": "CREATE UNIQUE INDEX \"UserNameIndex\" ON public.\"Usuarios\" USING btree (\"NormalizedUserName\")",
+    "bytes": 16384
+  },
+  {
+    "tablename": "__EFMigrationsHistory",
+    "indexname": "PK___EFMigrationsHistory",
+    "indexdef": "CREATE UNIQUE INDEX \"PK___EFMigrationsHistory\" ON public.\"__EFMigrationsHistory\" USING btree (\"MigrationId\")",
+    "bytes": 16384
+  }
+]

@@ -1,0 +1,12 @@
+  ServicoPalavra.Domain -> /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/src/ServicoPalavra.Domain/bin/Release/net10.0/ServicoPalavra.Domain.dll
+  ServicoPalavra.Application -> /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/src/ServicoPalavra.Application/bin/Release/net10.0/ServicoPalavra.Application.dll
+  ServicoPalavra.UnitTests -> /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/tests/ServicoPalavra.UnitTests/bin/Release/net10.0/ServicoPalavra.UnitTests.dll
+  ServicoPalavra.Infrastructure -> /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/src/ServicoPalavra.Infrastructure/bin/Release/net10.0/ServicoPalavra.Infrastructure.dll
+  ServicoPalavra.Api -> /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/src/ServicoPalavra.Api/bin/Release/net10.0/ServicoPalavra.Api.dll
+  ServicoPalavra.IntegrationTests -> /Users/joaodionizio/Developer/ServicoDaPalavra/servico-palavra-backend/tests/ServicoPalavra.IntegrationTests/bin/Release/net10.0/ServicoPalavra.IntegrationTests.dll
+
+Compilação com êxito.
+    0 Aviso(s)
+    0 Erro(s)
+
+Tempo Decorrido 00:00:02.21

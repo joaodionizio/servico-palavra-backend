@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using ServicoPalavra.Application.Abstractions;
 using ServicoPalavra.Application.Auth;
 using ServicoPalavra.Application.Categorias;
 using ServicoPalavra.Application.Conteudos;
@@ -601,6 +602,85 @@ public sealed class SecurityTests : IClassFixture<SecurityWebApplicationFactory>
     }
 
     [Fact]
+    public async Task Active_plan_views_match_legacy_and_are_scoped_to_current_user()
+    {
+        const string resumo = "/api/planos-biblicos/me/ativo/resumo";
+        const string cronograma = "/api/planos-biblicos/me/ativo/cronograma";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync(resumo)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync(cronograma)).StatusCode);
+
+        await SeedBibleBaseAsync();
+        await RegisterAsync("Usuario Resumo A", "resumo-a@tests.local");
+        using (var empty = JsonDocument.Parse(await (await _client.GetAsync(resumo)).Content.ReadAsStringAsync()))
+            Assert.Equal(JsonValueKind.Null, empty.RootElement.GetProperty("data").ValueKind);
+        var created = await _client.PostAsJsonAsync("/api/planos-biblicos",
+            new CriarPlanoBiblicoRequest("Plano resumo", 0, 1, DateOnly.FromDateTime(DateTime.UtcNow)));
+        await EnsureSuccessAsync(created);
+        var id = await ReadGuidAsync(created, "id");
+        using var legacyResponse = await _client.GetAsync($"/api/planos-biblicos/{id}/dias");
+        Assert.True(legacyResponse.Headers.CacheControl?.NoStore);
+        using var legacy = JsonDocument.Parse(await legacyResponse.Content.ReadAsStringAsync());
+        var days = legacy.RootElement.GetProperty("data").EnumerateArray().ToArray();
+        await _client.PostAsync($"/api/planos-biblicos/dias/{days[0].GetProperty("id").GetGuid()}/concluir", null);
+
+        using var fullResponse = await _client.GetAsync(cronograma);
+        await EnsureSuccessAsync(fullResponse);
+        Assert.True(fullResponse.Headers.CacheControl?.NoStore);
+        using var full = JsonDocument.Parse(await fullResponse.Content.ReadAsStringAsync());
+        var fullDays = full.RootElement.GetProperty("data").GetProperty("dias").EnumerateArray().ToArray();
+        Assert.Equal(days.Length, fullDays.Length);
+        Assert.True(fullDays[0].GetProperty("concluido").GetBoolean());
+        using var summaryResponse = await _client.GetAsync(resumo);
+        await EnsureSuccessAsync(summaryResponse);
+        Assert.True(summaryResponse.Headers.CacheControl?.NoStore);
+        using var summary = JsonDocument.Parse(await summaryResponse.Content.ReadAsStringAsync());
+        var data = summary.RootElement.GetProperty("data");
+        Assert.Equal(id, data.GetProperty("plano").GetProperty("id").GetGuid());
+        Assert.Equal(days.Length, data.GetProperty("totalDias").GetInt32());
+        Assert.Equal(1, data.GetProperty("diasConcluidos").GetInt32());
+        Assert.Equal(1, data.GetProperty("sequencia").GetInt32());
+        Assert.Equal(fullDays[1].GetProperty("id").GetGuid(), data.GetProperty("proximaLeitura").GetProperty("id").GetGuid());
+        Assert.Equal(7, data.GetProperty("primeirosDias").GetArrayLength());
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var userId = await db.Users.Where(u => u.Email == "resumo-a@tests.local").Select(u => u.Id).SingleAsync();
+            var repository = scope.ServiceProvider.GetRequiredService<IPlanoBiblicoRepository>();
+            _factory.DashboardCommandCounter.Reset();
+            var result = await repository.GetResumoDiasAsync(id, userId);
+            Assert.Equal(1, _factory.DashboardCommandCounter.Count);
+            Assert.Equal(days.Length, result.Total);
+            Assert.Equal(1, result.Concluidos);
+            Assert.Equal(fullDays[1].GetProperty("id").GetGuid(), result.Proxima?.Id);
+        }
+
+        foreach (var day in fullDays.Skip(1).Take(6))
+            await EnsureSuccessAsync(await _client.PostAsync($"/api/planos-biblicos/dias/{day.GetProperty("id").GetGuid()}/concluir", null));
+        using var later = JsonDocument.Parse(await (await _client.GetAsync(resumo)).Content.ReadAsStringAsync());
+        var laterData = later.RootElement.GetProperty("data");
+        Assert.Equal(7, laterData.GetProperty("sequencia").GetInt32());
+        Assert.Equal(fullDays[7].GetProperty("id").GetGuid(), laterData.GetProperty("proximaLeitura").GetProperty("id").GetGuid());
+
+        using var compressedRequest = new HttpRequestMessage(HttpMethod.Get, cronograma);
+        compressedRequest.Headers.AcceptEncoding.ParseAdd("gzip");
+        using var compressedResponse = await _client.SendAsync(compressedRequest);
+        await EnsureSuccessAsync(compressedResponse);
+        Assert.Contains("gzip", compressedResponse.Content.Headers.ContentEncoding);
+        using var gzip = new System.IO.Compression.GZipStream(
+            await compressedResponse.Content.ReadAsStreamAsync(), System.IO.Compression.CompressionMode.Decompress);
+        using var decoded = await JsonDocument.ParseAsync(gzip);
+        Assert.Equal(days.Length, decoded.RootElement.GetProperty("data").GetProperty("dias").GetArrayLength());
+
+        await RegisterAsync("Usuario Resumo B", "resumo-b@tests.local");
+        foreach (var route in new[] { resumo, cronograma })
+        {
+            using var other = JsonDocument.Parse(await (await _client.GetAsync(route)).Content.ReadAsStringAsync());
+            Assert.Equal(JsonValueKind.Null, other.RootElement.GetProperty("data").ValueKind);
+        }
+    }
+
+    [Fact]
     public async Task User_cannot_read_other_users_biblical_plan_even_with_guid()
     {
         await EnsureCsrfAsync();
@@ -616,6 +696,32 @@ public sealed class SecurityTests : IClassFixture<SecurityWebApplicationFactory>
         var crossRead = await _client.GetAsync($"/api/planos-biblicos/{planBId}");
 
         Assert.Equal(HttpStatusCode.NotFound, crossRead.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Biblical_plan_creation_accepts_omitted_or_explicit_date(bool explicitDate)
+    {
+        await SeedBibleBaseAsync();
+        await RegisterAsync("Usuario Data Civil", $"data-civil-{explicitDate}@tests.local");
+        var clock = _factory.Services.GetRequiredService<ICalendarClock>();
+        var before = clock.GetCurrent().Today;
+        using var created = explicitDate
+            ? await _client.PostAsJsonAsync("/api/planos-biblicos", new { nome = "Plano", duracaoAnos = 0, duracaoMeses = 1, dataInicio = "2027-02-10" })
+            : await _client.PostAsJsonAsync("/api/planos-biblicos", new { nome = "Plano", duracaoAnos = 0, duracaoMeses = 1 });
+        var after = clock.GetCurrent().Today;
+
+        await EnsureSuccessAsync(created);
+        var start = DateOnly.ParseExact(await ReadStringAsync(created, "dataInicio"), "yyyy-MM-dd", null);
+        if (explicitDate)
+        {
+            Assert.Equal(new DateOnly(2027, 2, 10), start);
+        }
+        else
+        {
+            Assert.Contains(start, new[] { before, after });
+        }
     }
 
     [Fact]

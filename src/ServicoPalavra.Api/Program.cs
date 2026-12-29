@@ -1,18 +1,25 @@
 using System.Diagnostics;
+using Microsoft.AspNetCore.ResponseCompression;
+using System.IO.Compression;
 using System.Globalization;
 using System.Text;
 using System.Reflection;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 using ServicoPalavra.Api.Middleware;
+using ServicoPalavra.Api.Observability;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using ServicoPalavra.Api.RateLimiting;
 using ServicoPalavra.Api.Services;
 using ServicoPalavra.Application;
 using ServicoPalavra.Application.Abstractions;
+using ServicoPalavra.Application.Common;
 using ServicoPalavra.Domain.Entities;
 using ServicoPalavra.Infrastructure;
 using ServicoPalavra.Infrastructure.Persistence;
@@ -59,7 +66,14 @@ var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions
     EnvironmentName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
 });
 builder.WebHost.UseKestrel();
-builder.Logging.AddConsole();
+builder.Logging.ClearProviders();
+builder.Logging.AddJsonConsole(options => options.JsonWriterOptions = new System.Text.Json.JsonWriterOptions { Indented = false });
+// Framework request, SQL and exception logs may contain paths, SQL or values.
+builder.Logging.AddFilter("Microsoft", LogLevel.None);
+builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.None);
+builder.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.None);
+builder.Logging.AddFilter("System", LogLevel.None);
+builder.Logging.AddFilter("Npgsql", LogLevel.None);
 StartupTrace("Builder criado.");
 builder.Configuration
     .AddJsonFile("appsettings.json", optional: true, reloadOnChange: false)
@@ -81,6 +95,7 @@ else
 }
 
 StartupTrace("Configuracao carregada.");
+var configurationMs = appStartupTimer.Elapsed.TotalMilliseconds;
 var runMode = builder.Configuration["run-mode"];
 var importBaseBiblicaV2 = string.Equals(runMode, "import-base-biblica-v2", StringComparison.OrdinalIgnoreCase);
 if (importBaseBiblicaV2)
@@ -89,6 +104,15 @@ if (importBaseBiblicaV2)
 }
 
 builder.Services.AddControllers();
+builder.Services.AddResponseCompression(options =>
+{
+    // O middleware é aplicado somente aos calendários abaixo. Esses GETs não
+    // incluem tokens nem refletem parâmetros da requisição no corpo.
+    options.EnableForHttps = true;
+    options.Providers.Add<GzipCompressionProvider>();
+    options.MimeTypes = ["application/json"];
+});
+builder.Services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -117,6 +141,19 @@ builder.Services.AddSwaggerGen(options =>
 StartupTrace("Swagger configurado.");
 
 builder.Services.AddHealthChecks();
+builder.Services.AddRequestTimeouts(options => options.DefaultPolicy = new RequestTimeoutPolicy
+{
+    Timeout = TimeSpan.FromSeconds(Math.Clamp(builder.Configuration.GetValue("Resilience:ReadTimeoutSeconds", 85), 1, 85)),
+    TimeoutStatusCode = StatusCodes.Status504GatewayTimeout
+});
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<OperationalTelemetry>();
+builder.Services.AddSingleton<OperationalLogBudget>();
+builder.Services.AddSingleton<IInterceptor, CommandDiagnostics>();
+builder.Services.AddSingleton<IInterceptor, ConnectionDiagnostics>();
+builder.Services.AddHostedService<ProcessTelemetryService>();
+builder.Services.AddSingleton<RequestDrain>();
+builder.Services.AddSingleton<MaintenanceGate>();
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("DefaultCors", policy =>
@@ -214,14 +251,39 @@ builder.Services.ConfigureApplicationCookie(options =>
         : CookieSecurePolicy.Always;
     options.ExpireTimeSpan = TimeSpan.FromHours(4);
     options.SlidingExpiration = true;
-    options.Events.OnRedirectToLogin = context =>
+    var validateIdentityPrincipal = options.Events.OnValidatePrincipal;
+    // Validate the native Identity stamp on every authenticated request.
+    // Avoid rebuilding or renewing the ticket on every validation.
+    options.Events.OnValidatePrincipal = async context =>
     {
+        var signIn = context.HttpContext.RequestServices.GetRequiredService<SignInManager<ApplicationUser>>();
+        var user = await signIn.ValidateSecurityStampAsync(context.Principal);
+        if (user is null || !user.Ativo)
+        {
+            AuthenticationDiagnostics.MarkRevoked(context.HttpContext);
+            context.RejectPrincipal();
+            return;
+        }
+        // Retain Identity's periodic claims refresh and normal ticket behavior.
+        await validateIdentityPrincipal(context);
+    };
+    options.Events.OnRedirectToLogin = async context =>
+    {
+        var result = await context.HttpContext.AuthenticateAsync(IdentityConstants.ApplicationScheme);
+        if (DatabaseAvailability.IsUnavailable(result.Failure))
+        {
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            AuthenticationDiagnostics.RecordFailure(context.HttpContext, "backend_unavailable");
+            return;
+        }
+
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-        return Task.CompletedTask;
+        await AuthenticationDiagnostics.ClassifyChallengeAsync(context.HttpContext);
     };
     options.Events.OnRedirectToAccessDenied = context =>
     {
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        AuthenticationDiagnostics.RecordFailure(context.HttpContext, "authorization_denied");
         return Task.CompletedTask;
     };
 });
@@ -240,8 +302,21 @@ builder.Services.AddAntiforgery(options =>
 builder.Services.AddAuthorization();
 StartupTrace("Identity, cookies, antiforgery e autorizacao configurados.");
 
+var registrationMs = appStartupTimer.Elapsed.TotalMilliseconds;
 var app = builder.Build();
 StartupTrace("Aplicacao construida.");
+if (startupDiagnostics)
+{
+    app.Logger.LogInformation(new EventId(3302, "BootstrapStage"), "Bootstrap {Stage} {DurationMs}",
+        "configuration", Math.Round(configurationMs, 1));
+    app.Logger.LogInformation(new EventId(3302, "BootstrapStage"), "Bootstrap {Stage} {DurationMs}",
+        "service_registration", Math.Round(registrationMs - configurationMs, 1));
+    app.Logger.LogInformation(new EventId(3302, "BootstrapStage"), "Bootstrap {Stage} {DurationMs}",
+        "host_build", Math.Round(appStartupTimer.Elapsed.TotalMilliseconds - registrationMs, 1));
+    app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation(
+        new EventId(3302, "BootstrapStage"), "Bootstrap {Stage} {DurationMs}",
+        "main_to_host_started", Math.Round(appStartupTimer.Elapsed.TotalMilliseconds, 1)));
+}
 
 app.UseMiddleware<RequestTimingMiddleware>();
 app.UseMiddleware<GlobalExceptionMiddleware>();
@@ -274,10 +349,19 @@ app.Use(async (context, next) =>
     context.Response.Headers.TryAdd("Referrer-Policy", "no-referrer");
     context.Response.Headers.TryAdd("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     context.Response.Headers.TryAdd("X-Frame-Options", "DENY");
+    if (context.Request.Path.StartsWithSegments("/api/auth/password", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.Headers.CacheControl = "no-store";
+    }
     await next();
 });
 
-if (app.Environment.IsDevelopment())
+var maintenance = app.Services.GetRequiredService<MaintenanceSettings>();
+var maintenanceGate = app.Services.GetRequiredService<MaintenanceGate>();
+app.Logger.LogInformation("Maintenance mode: {Mode}", maintenance.Mode);
+app.Use(maintenanceGate.AdmitAsync);
+
+if (maintenance.Mode == MaintenanceMode.Open && app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
@@ -287,39 +371,66 @@ var isEfTool = Assembly.GetEntryAssembly()?.GetName().Name == "ef";
 StartupTrace("Aplicacao configurada; iniciando bootstrap de banco.");
 if (!EF.IsDesignTime && !isEfTool)
 {
-    var databaseBootstrapTimer = Stopwatch.StartNew();
-    using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    var databaseProvider = (app.Configuration["DATABASE_PROVIDER"] ?? "sqlite").Trim().ToLowerInvariant();
-    if (app.Environment.IsEnvironment("Testing") || databaseProvider == "sqlite")
+    var bootstrapStage = "database_schema";
+    try
     {
-        StartupTrace("Executando EnsureCreated para SQLite/Testing.");
-        await db.Database.EnsureCreatedAsync();
+        var databaseBootstrapTimer = Stopwatch.StartNew();
+        var stageTimer = Stopwatch.StartNew();
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        if (startupDiagnostics)
+        {
+            _ = db.Model;
+            app.Logger.LogInformation(new EventId(3302, "BootstrapStage"), "Bootstrap {Stage} {DurationMs}",
+                "context_and_model", Math.Round(stageTimer.Elapsed.TotalMilliseconds, 1));
+            stageTimer.Restart();
+        }
+        var databaseProvider = (app.Configuration["DATABASE_PROVIDER"] ?? "sqlite").Trim().ToLowerInvariant();
+        if (app.Environment.IsEnvironment("Testing") || databaseProvider == "sqlite")
+        {
+            StartupTrace("Executando EnsureCreated para SQLite/Testing.");
+            await db.Database.EnsureCreatedAsync();
+        }
+        else
+        {
+            StartupTrace("Executando Migrate para provider relacional configurado.");
+            await db.Database.MigrateAsync();
+        }
+
+        app.Logger.LogInformation(new EventId(3302, "BootstrapStage"),
+            "Bootstrap {Stage} {DurationMs}", "database_schema", Math.Round(stageTimer.Elapsed.TotalMilliseconds, 1));
+        stageTimer.Restart();
+        bootstrapStage = "seed";
+        StartupTrace("Executando seed de roles/admin.");
+        await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync();
+
+        app.Logger.LogInformation(new EventId(3302, "BootstrapStage"),
+            "Bootstrap {Stage} {DurationMs}", "seed", Math.Round(stageTimer.Elapsed.TotalMilliseconds, 1));
+
+        if (importBaseBiblicaV2)
+        {
+            bootstrapStage = "import";
+            var configuredImportPath = app.Configuration["base-biblica-v2-path"]
+                ?? "docs/examples/base-biblica-capitulos-com-versiculos.v2.json";
+            var importPath = ResolveOperationalFilePath(app.Environment.ContentRootPath, configuredImportPath);
+            var result = await scope.ServiceProvider.GetRequiredService<BaseBiblicaV2Importer>().ImportAsync(importPath);
+            Console.WriteLine($"BaseBiblica V2 importada: processados={result.Processed}; inseridos={result.Inserted}; atualizados={result.Updated}.");
+        }
+
+        databaseBootstrapTimer.Stop();
+        app.Logger.LogInformation(
+            "Database bootstrap completed in {ElapsedMs:0.0} ms using provider {DatabaseProvider}",
+            databaseBootstrapTimer.Elapsed.TotalMilliseconds,
+            databaseProvider);
+        StartupTrace("Bootstrap de banco concluido.");
     }
-    else
+    catch (Exception) when (!app.Environment.IsEnvironment("Testing"))
     {
-        StartupTrace("Executando Migrate para provider relacional configurado.");
-        await db.Database.MigrateAsync();
+        app.Logger.LogCritical(new EventId(3305, "BootstrapFailure"),
+            "Bootstrap failed {Stage}", bootstrapStage);
+        Environment.ExitCode = 1;
+        return;
     }
-
-    StartupTrace("Executando seed de roles/admin.");
-    await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync();
-
-    if (importBaseBiblicaV2)
-    {
-        var configuredImportPath = app.Configuration["base-biblica-v2-path"]
-            ?? "docs/examples/base-biblica-capitulos-com-versiculos.v2.json";
-        var importPath = ResolveOperationalFilePath(app.Environment.ContentRootPath, configuredImportPath);
-        var result = await scope.ServiceProvider.GetRequiredService<BaseBiblicaV2Importer>().ImportAsync(importPath);
-        Console.WriteLine($"BaseBiblica V2 importada: processados={result.Processed}; inseridos={result.Inserted}; atualizados={result.Updated}.");
-    }
-
-    databaseBootstrapTimer.Stop();
-    app.Logger.LogInformation(
-        "Database bootstrap completed in {ElapsedMs:0.0} ms using provider {DatabaseProvider}",
-        databaseBootstrapTimer.Elapsed.TotalMilliseconds,
-        databaseProvider);
-    StartupTrace("Bootstrap de banco concluido.");
 }
 
 if (importBaseBiblicaV2)
@@ -331,8 +442,13 @@ if (importBaseBiblicaV2)
 app.UseRouting();
 if (trustedClientIdentity is not null)
 {
-    app.Use(trustedClientIdentity.InvokeAsync);
+    app.Use((context, next) => trustedClientIdentity.InvokeAsync(context, next, maintenance.Mode == MaintenanceMode.Restricted));
 }
+app.Use(maintenanceGate.VerifyTransportAsync);
+// Writes keep their existing execution semantics. Read deadlines propagate
+// RequestAborted to EF and the database provider.
+app.UseWhen(context => HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method),
+    branch => branch.UseRequestTimeouts());
 
 if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
 {
@@ -346,8 +462,16 @@ if (!app.Environment.IsEnvironment("Testing") && !(isRender && trustedClientIden
 }
 app.UseCors("DefaultCors");
 app.UseAuthentication();
+app.Use(maintenanceGate.AuthorizeOperatorAsync);
 app.UseRateLimiter();
 app.UseAuthorization();
+
+// Apenas os corpos grandes de calendário negociam gzip.
+app.UseWhen(context => HttpMethods.IsGet(context.Request.Method) &&
+    (context.Request.Path.StartsWithSegments("/api/planos-biblicos/me/ativo/cronograma") ||
+     (context.Request.Path.StartsWithSegments("/api/planos-biblicos") &&
+      context.Request.Path.Value?.EndsWith("/dias", StringComparison.Ordinal) == true)),
+    branch => branch.UseResponseCompression());
 
 app.Use(async (context, next) =>
 {
@@ -380,7 +504,6 @@ app.MapControllers().Finally(endpoint =>
     }
 });
 
-appStartupTimer.Stop();
 app.Logger.LogInformation(
     "Application ready in {ElapsedMs:0.0} ms in environment {EnvironmentName}",
     appStartupTimer.Elapsed.TotalMilliseconds,
@@ -389,7 +512,16 @@ app.Logger.LogInformation(
 if (!EF.IsDesignTime && !isEfTool)
 {
     StartupTrace("Chamando app.Run().");
-    app.Run();
+    try
+    {
+        app.Run();
+    }
+    catch (Exception) when (!app.Environment.IsEnvironment("Testing"))
+    {
+        app.Logger.LogCritical(new EventId(3305, "BootstrapFailure"),
+            "Application failed {Stage}", "host_start_or_run");
+        Environment.ExitCode = 1;
+    }
 }
 
 public partial class Program;
