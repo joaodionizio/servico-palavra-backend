@@ -2,7 +2,9 @@
 
 > API REST em C# e ASP.NET Core para uma plataforma de formação bíblica, espiritual e pastoral, com usuários reais e versão V14 em produção.
 
-[**Aplicação pública**](https://app-servico-da-palavra.vercel.app/login) · [**Frontend Next.js**](https://github.com/joaodionizio/servico-palavra-frontend) · [**Release v14**](https://github.com/joaodionizio/servico-palavra-backend/releases/tag/v14) · [CI](https://github.com/joaodionizio/servico-palavra-backend/actions)
+[**Frontend Next.js**](https://github.com/joaodionizio/servico-palavra-frontend) · [**Release v14**](https://github.com/joaodionizio/servico-palavra-backend/releases/tag/v14) · [CI](https://github.com/joaodionizio/servico-palavra-backend/actions)
+
+A aplicação atende usuários reais; o endereço de produção não é divulgado nesta documentação de portfólio.
 
 ## Visão do projeto
 
